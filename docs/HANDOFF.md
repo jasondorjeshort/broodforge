@@ -1,40 +1,39 @@
 # Handoff
 
 Coordinator state. Subagents follow their brief, not this file.
-Updated: 2026-11-07 by main session (the s000g loss explained; ADR 0029; P40 complete; windows optional)
+Updated: 2026-11-25 by main session (account dystopo; stopped at the owner's request, no new work)
 
 ## Now
 
-- Account `jdorje`. Pushed at `1f8e9ab` (P40 complete: P40e's live half held on dev s0008; `--answer`;
-  `defer`/`parallel` re-recorded on 2.1.319); unpushed: this handoff only. The s000g loss is explained (the engine ends a subagent at a hook
-  `defer`; `2026-10-23` finding, Third look) and designed (ADR 0029, spike held: `2026-11-07-spike-...-adr-0029.md`);
-  the build is P40 (`08-implementation-plan-subagent-prompt.md`). `dev-live` runs the old binary: policy mode there till redeployed.
-- Engine 2.1.319; some accounts have no five-hour window: parser, store (schema 6) and CLI take either shape.
-- `dev-live`: s000g's `b15362c` sits on `broodforge/dev-live/s000g`, unlanded, pushed by `[End session]` with no
-  venue message. `dev`: dry-run, schema 6 at its next start. Hatchery `../hatchery`: `bcc78fe` is on its `origin/main`.
+- This checkout was a month stale: 2026-11-24/25 built a second setup on it, now parked on the LOCAL
+  branch `setup-redo-2026-11-25` (never pushed; keep until P48 lands). `main` moved to origin (0458ca4)
+  by the owner; the comparison and port plan: `docs/findings/2026-11-25-a-second-setup-built-on-a-stale-checkout.md`.
+- Unpushed on main: 7590418 (SessionStart origin-check hook, a departure) and 506a491 (port design: ADR
+  0027 amendment, `0027-setup-guided.md`, 0020/0021/0022 amendments, plan `08-implementation-plan-setup-guided.md`
+  P41-P48). Both reviewed. Push them first (pusher, on the owner's ask).
+- From 2026-11-07, unchanged: dev-live runs the old binary (policy mode there till redeployed); s000g's
+  `b15362c` unlanded on `broodforge/dev-live/s000g`; engine 2.1.319.
 
 ## Next
 
-1. `tester`: resolve the 2026-10-23 and 2026-11-07 spike findings (`finding` skill, promote to ADR 0029); the
-   companion's "unbuilt" clauses. `coder` (P40 gaps): a killed `Agent` call's own record after a Stop; the fake
-   holding two requests open; the `2026-11-07` ideas (an idle bound for a `result`-less process; the tail's agent column).
-2. `runner`/`tester` carry-back Sends (`carry-back` skill): the usage-gate pool advice (`2026-11-07` idea), the
-   post-edit hook trap (`2026-11-07` idea), the commit-skill departure, the heredoc-reason idea, the `--staged` scan.
-3. `architect`: `auto` under the scrub (opt out on `auto` processes, undoing C34 for Bash, or `permissions.allow`); the
-   `engine` label on a forced-default refusal; P35 to P37; after P40, `land` through the tool and a second turn per process.
-4. `coder`: the transcript renderer; the P11 remainder; the serve snapshot; the session-start link button. Triage:
-   the 2026-11-01 residue, 2026-11-02, 2026-11-07 (two ideas).
-5. W6: the owner re-runs `spike/setup-host/` (README); then P23, P25. Land `b15362c` and the five carry-back branches.
+1. `pusher` (owner's ask): 7590418 and 506a491. Then the hook fires at every session start.
+2. `coder`: P41 (reader open), P42 (serve listens at its probe; `starting`; dev-task.ps1, run skill),
+   P43 (no-prompt git at four sites), P44 (`discord list`) — none needs the owner but P43/P44's one run each.
+3. P45-P48 after the owner approves the `pending` texts and answers Q7; P45 then P46, P47, P48.
+4. From 2026-11-07: resolve the 2026-10-23/11-07 spike findings (ADR 0029); P40 gaps; carry-back Sends
+   (now also the origin-check idea); `auto` under the scrub; the transcript renderer; triage.
+5. W6: the owner re-runs `spike/setup-host/`; then P23, P25. Land `b15362c` and the five carry-back branches.
 
 ## Waiting on user
 
-- ADR 0029 placeholders (the rest approved 2026-11-07): rule 7's header sentence ("Run subagents in the foreground: a
-  background subagent's permission request is dropped when your turn ends."), rule 8's summary and trace, the dropped trace.
-- The critic on ADR 0028's amendment (serious 2 and 3): the idle end never lands; `[End session]` lands or pushes
-  unannounced (seen live, s000g); one reading of no `--roles`. Auto mode: shape B or the relay. Ended sessions: drop
-  the lock or restore Manage Roles. End wording on sight; `Question:` blocks; older items: `git show 3db52ab:docs/HANDOFF.md`.
+- The `pending` texts in `docs/design/04-ux-setup.md` and `04-ux-setup-start-and-sign-in.md` (S9.held new).
+- Q7: run main's `setup --root ~/broodforge-live --instance pc2 --repo <repo>` in Git Bash; does the token
+  step ask (hidden) or print `needs-input-token`? Stop there. Stop the other bot before any live run here.
+- From 2026-11-07: ADR 0029 placeholders (rule 7's header, rule 8); the critic on ADR 0028's amendment;
+  auto mode shape B or the relay; ended sessions' lock; `git show 3db52ab:docs/HANDOFF.md` for older items.
 
 ## Open findings
 
-`node .claude/hooks/queue-list.js findings --status open`. Live: `2026-11-07-spike-...-adr-0029.md` (P40 builds on it);
-`2026-10-23-subagents-...` (resolves with P40); the 2026-10-31 auto spike (row 3); `2026-10-26-spike-windows-...` (Next 5); the 2026-10-24 session findings; the 2026-10-17 privacy scan finding (owner).
+`node .claude/hooks/queue-list.js findings --status open`. New: `2026-11-25-a-second-setup-built-on-a-stale-checkout.md`.
+Live: `2026-11-07-spike-...-adr-0029.md`; `2026-10-23-subagents-...`; the 2026-10-31 auto spike;
+`2026-10-26-spike-windows-...`; the 2026-10-24 session findings; the 2026-10-17 privacy scan finding (owner).
