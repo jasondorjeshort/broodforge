@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Loads .claude/hooks/policy.json, the one file that holds a project's choices for the hooks
 // (who commits, integrates and pushes, which branches may be deleted, usage thresholds, docs cap exemptions,
-// formatters, update excludes, the privacy scan's lifts and identities), and the helpers the usage
+// formatters, update excludes, the privacy scan's lifts and identities, the SessionStart origin
+// check's switch), and the helpers the usage
 // gate and the status line share (thresholds, grants, the
 // account label). The scripts hold mechanism only, so update-from-hatchery can patch them without
 // touching a project's policy. Schema and fail modes: docs/hatchery/decisions/0006-hook-policy-file.md.
@@ -87,6 +88,9 @@ const DEFAULTS = {
   // a hit of any class; identities the { name, email } pairs commits may carry, the first being
   // the repository identity. An empty list switches the identity class off.
   privacy: { allow: ['user'], identities: [] },
+  // The SessionStart origin check (origin-check.js): false turns it off, for a checkout that never
+  // reaches its remote or one whose owner fetches by hand.
+  session: { originCheck: true },
 };
 
 const isStrings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
@@ -137,6 +141,7 @@ const SCHEMA = {
   edit: { capExempt: 'patterns', anchorExempt: 'patterns', formatters: 'formatters' },
   update: { exclude: 'patterns' },
   privacy: { allow: 'literals', identities: 'identities' },
+  session: { originCheck: 'bool' },
 };
 
 // Walks value against schema, merging over defaults. Throws on the first problem.

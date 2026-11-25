@@ -11,7 +11,7 @@
 //   node .claude/hooks/test-hooks.js --only G0        run cases whose id starts with G0
 //   node .claude/hooks/test-hooks.js --verbose        also print each hook's raw stdout
 //   node .claude/hooks/test-hooks.js --keep           keep the scratch docs tree (path printed)
-//   node .claude/hooks/test-hooks.js --input <file> <git-guard|post-edit|usage-gate|statusline>
+//   node .claude/hooks/test-hooks.js --input <file> <git-guard|post-edit|usage-gate|origin-check|statusline>
 //       run one hook (or the status line, ../statusline.js) on the raw contents of <file> and
 //       print exit code, stdout, stderr. Use this to reproduce a bug: write the hook input JSON
 //       to a file with the Write tool (a command line containing e.g. a force push would itself
@@ -44,8 +44,9 @@
 // group Q covers queue-list.js and post-edit's marker switch (ADR 0017), on scratch trees, with a
 // scratch copy of the hooks whose queue-list.js throws (Q13); group PV covers privacy-scan.js, rule
 // 20 and the pre-push hook (ADR 0018) on scratch repositories with bare remotes, every guard run
-// with HOME at an empty scratch dir (or the case's own, for the never and allow files); the line
-// above the totals lists the groups that ran. Exit codes: 0 all pass (a
+// with HOME at an empty scratch dir (or the case's own, for the never and allow files); group OC
+// covers origin-check.js, the SessionStart stale-checkout check, on scratch clones of a bare origin
+// (every remote a local path, no network); the line above the totals lists the groups that ran. Exit codes: 0 all pass (a
 // SKIP is not a failure), 1 any failure, 2 usage error.
 'use strict';
 const fs = require('fs');
@@ -79,7 +80,7 @@ function run(hook, stdin, env) {
 }
 
 if (opt.input) {
-  if (!['git-guard', 'post-edit', 'usage-gate', 'statusline'].includes(opt.hook)) {
+  if (!['git-guard', 'post-edit', 'usage-gate', 'origin-check', 'statusline'].includes(opt.hook)) {
     process.stderr.write(`test-hooks: unknown hook ${opt.hook}\n`);
     process.exit(2);
   }
@@ -3213,6 +3214,211 @@ if (selected('CB1')) {
   }
 }
 
+// ---------- origin-check.js, the SessionStart stale-checkout check (group OC) ----------
+// A bare origin under the scratch tree, a seed repository that pushes to it, and clones taken before
+// and after the seed moves on. Every remote is a local path, so ls-remote needs no network; the
+// pushes are this harness's own child processes into its scratch tree. Silence is exit 0 with an
+// empty stdout; a context is SessionStart additionalContext holding the listed strings.
+if (!opt.only || 'OC'.startsWith(opt.only) || opt.only.startsWith('OC')) {
+  const OCD = path.join(scratch, 'oc');
+  fs.mkdirSync(OCD, { recursive: true });
+  const og = (dir, ...args) => {
+    const r = spawnSync('git', ['-C', dir, '-c', 'user.name=hooks-test', '-c', 'user.email=hooks-test@example.invalid',
+      '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+    if (r.status !== 0) { process.stderr.write(`test-hooks: git ${args.join(' ')} failed: ${r.stderr}\n`); process.exit(2); }
+    return r.stdout.trim();
+  };
+  const ocCase = (id, label, cwd, want, o) => {
+    if (!selected(id)) return;
+    o = o || {};
+    const stdin = o.stdin !== undefined ? o.stdin : JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', session_id: 'oc', cwd });
+    const r = run('origin-check', stdin, envWith(Object.assign({ HOOK_POLICY_FILE: o.policy || POLICIES.hatchery, CLAUDE_PROJECT_DIR: undefined }, o.env)));
+    let ok;
+    let why;
+    if (want === null) {
+      ok = r.code === 0 && r.stdout === '';
+      why = `exit ${r.code}, expected exit 0 and no output`;
+    } else {
+      const d = parseDecision(r.stdout);
+      const ctx = d && d.event === 'SessionStart' && typeof d.context === 'string' ? d.context : '';
+      const missing = want.filter((s) => !ctx.includes(s));
+      const present = (o.absent || []).filter((s) => ctx.includes(s));
+      // o.owner: the exact systemMessage line the owner sees, or null for none; undefined: not checked.
+      let owner;
+      try { owner = JSON.parse(r.stdout).systemMessage; } catch (_) { owner = undefined; }
+      const ownerOk = o.owner === undefined || (o.owner === null ? owner === undefined : owner === o.owner);
+      ok = r.code === 0 && ctx !== '' && missing.length === 0 && present.length === 0 && ownerOk;
+      why = `exit ${r.code}; context lacks ${JSON.stringify(missing)}; context should not hold ${JSON.stringify(present)}` +
+        (ownerOk ? '' : `; systemMessage ${JSON.stringify(owner)}, want ${JSON.stringify(o.owner)}`);
+    }
+    report(id, label, ok, `${why}; stderr ${r.stderr.trim().slice(0, 200)}`, r.stdout);
+  };
+  const bareO = path.join(OCD, 'origin.git');
+  og(OCD, 'init', '-q', '--bare', bareO);
+  og(bareO, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+  const seed = path.join(OCD, 'seed');
+  og(OCD, 'init', '-q', seed);
+  og(seed, 'checkout', '-q', '-b', 'main');
+  og(seed, 'commit', '-q', '--allow-empty', '-m', 'c1');
+  og(seed, 'remote', 'add', 'origin', bareO);
+  og(seed, 'push', '-q', '-u', 'origin', 'main');
+  const c1 = og(seed, 'rev-parse', 'HEAD');
+  const clone = (name) => { const d = path.join(OCD, name); og(OCD, 'clone', '-q', bareO, d); return d; };
+  const STOP = 'Do no work in this checkout';
+  const DO_NOT_FETCH = 'Do not fetch, pull, merge or rebase';
+
+  // Clones taken while origin is at c1.
+  const behind = clone('behind');
+  const diverged = clone('diverged');
+  const fetched = clone('fetched');
+  const detached = clone('detached');
+  const noUp = clone('no-upstream');
+  const noTracking = clone('no-tracking');
+  ocCase('OC01', 'a clone level with origin -> silent', behind, null);
+
+  // The seed pushes c2: every clone above is now behind, none has c2's objects.
+  og(seed, 'commit', '-q', '--allow-empty', '-m', 'c2');
+  og(seed, 'push', '-q');
+  const c2 = og(seed, 'rev-parse', 'HEAD');
+  // The owner's line (SessionStart systemMessage), in the wording shown to the owner 2026-11-25.
+  const ownerLine = (how) => `Broodforge: origin/main has commits this checkout lacks (${how}, origin at ${c2.slice(0, 10)}). The session will wait for you before doing any work.`;
+  const refsBefore = og(behind, 'show-ref');
+  ocCase('OC02', 'origin has a commit the clone never fetched, no local work -> BEHIND context with the sha, stop and tell the owner; the owner\'s line says behind', behind,
+    ['BEHIND', c2.slice(0, 10), c1.slice(0, 10), STOP, DO_NOT_FETCH, 'tell the owner'], { owner: ownerLine('behind') });
+  if (selected('OC03')) {
+    const after = og(behind, 'show-ref');
+    const r = spawnSync('git', ['-C', behind, 'cat-file', '-e', `${c2}^{commit}`], { encoding: 'utf8' });
+    report('OC03', 'the check fetched nothing and changed no ref (show-ref unchanged, origin\'s commit still absent)',
+      after === refsBefore && r.status !== 0, `refs before ${JSON.stringify(refsBefore)} after ${JSON.stringify(after)}; cat-file exit ${r.status}`);
+  }
+  og(diverged, 'commit', '-q', '--allow-empty', '-m', 'local work');
+  ocCase('OC04', 'origin has an unfetched commit and HEAD has one of its own -> DIVERGED context; the owner\'s line says diverged', diverged,
+    ['DIVERGED', c2.slice(0, 10), '1 commit that ref does not', STOP], { owner: ownerLine('diverged') });
+  og(fetched, 'fetch', '-q');
+  ocCase('OC05', 'origin\'s commit fetched but not integrated -> BEHIND context with the count; the owner\'s line says behind', fetched,
+    ['BEHIND', c2.slice(0, 10), 'lacks 1 commit of it', 'fetched here but not integrated', STOP], { owner: ownerLine('behind') });
+  og(fetched, 'commit', '-q', '--allow-empty', '-m', 'local work');
+  ocCase('OC06', 'fetched, not integrated, and a local commit -> DIVERGED context with both counts; the owner\'s line says diverged', fetched,
+    ['DIVERGED', 'lacks 1 commit of it and has 1 commit origin does not', STOP], { owner: ownerLine('diverged') });
+  og(noTracking, 'update-ref', '-d', 'refs/remotes/origin/HEAD');
+  og(noTracking, 'update-ref', '-d', 'refs/remotes/origin/main');
+  ocCase('OC21', 'origin\'s commit absent and no recorded origin/main -> context that cannot tell; the owner\'s line says behind or diverged', noTracking,
+    ['origin has commits this checkout lacks', 'cannot be told without a fetch', STOP], { owner: ownerLine('behind or diverged') });
+
+  // Clones taken at c2, the recorded ref then moved by hand.
+  const staleRef = clone('stale-ref');
+  og(staleRef, 'update-ref', 'refs/remotes/origin/main', c1);
+  ocCase('OC07', 'HEAD has origin\'s tip but the recorded origin/main is older -> a note, no instruction to stop, nothing shown to the owner', staleRef,
+    ['out of date', 'Nothing on origin is missing here'], { absent: [STOP], owner: null });
+  const rewound = clone('rewound');
+  og(rewound, 'commit', '-q', '--allow-empty', '-m', 'pushed, then rewound on origin');
+  og(rewound, 'update-ref', 'refs/remotes/origin/main', og(rewound, 'rev-parse', 'HEAD'));
+  ocCase('OC08', 'the recorded origin/main is ahead of origin (origin rewound) -> a note naming it, no instruction to stop, nothing shown to the owner', rewound,
+    ['origin moved back', 'tell the owner origin was rewound'], { absent: [STOP], owner: null });
+  const levelNoTracking = clone('level-no-tracking');
+  og(levelNoTracking, 'update-ref', '-d', 'refs/remotes/origin/HEAD');
+  og(levelNoTracking, 'update-ref', '-d', 'refs/remotes/origin/main');
+  ocCase('OC25', 'HEAD has origin\'s tip and there is no recorded origin/main -> silent (nothing is missing, no ref to call stale)', levelNoTracking, null);
+  ocCase('OC09','up to date after the seed moved on (a fresh clone) -> silent', clone('fresh'), null);
+
+  // The quiet cases.
+  const offline = clone('offline');
+  og(offline, 'remote', 'set-url', 'origin', path.join(OCD, 'no-such-origin.git'));
+  ocCase('OC10', 'origin unreachable (ls-remote fails, as offline) -> silent', offline, null);
+  const noOrigin = path.join(OCD, 'no-origin');
+  og(OCD, 'init', '-q', noOrigin);
+  og(noOrigin, 'checkout', '-q', '-b', 'main');
+  og(noOrigin, 'commit', '-q', '--allow-empty', '-m', 'c1');
+  ocCase('OC11', 'no remote at all -> silent', noOrigin, null);
+  og(detached, 'checkout', '-q', '--detach');
+  ocCase('OC12', 'detached HEAD on a clone that is behind -> silent', detached, null);
+  og(noUp, 'checkout', '-q', '-b', 'side');
+  ocCase('OC13', 'a branch with no upstream on a clone that is behind -> silent', noUp, null);
+  ocCase('OC14', 'session.originCheck false on a clone that is behind -> silent', behind, null,
+    { policy: scratchPolicy('oc-off', { session: { originCheck: false } }) });
+  ocCase('OC15', 'a malformed policy takes the defaults: the check still runs -> BEHIND context', behind, ['BEHIND', STOP],
+    { policy: scratchPolicy('oc-bad', { session: { originCheck: 'yes' } }) });
+  const notRepo = path.join(OCD, 'not-a-repo');
+  fs.mkdirSync(notRepo, { recursive: true });
+  ocCase('OC16', 'a directory outside any repository -> silent', notRepo, null);
+  ocCase('OC17', 'stdin that is not JSON (no cwd; CLAUDE_PROJECT_DIR outside a repository) -> exit 0, silent', null, null,
+    { stdin: 'not json', env: { CLAUDE_PROJECT_DIR: notRepo } });
+  const gone = clone('gone');
+  og(gone, 'checkout', '-q', '-b', 'feature');
+  og(gone, 'push', '-q', '-u', 'origin', 'feature');
+  og(seed, 'push', '-q', 'origin', '--delete', 'feature');
+  ocCase('OC18', 'the upstream branch deleted on origin -> silent', gone, null);
+  ocCase('OC19', 'no cwd in the payload: CLAUDE_PROJECT_DIR names the checkout -> BEHIND context', null, ['BEHIND'],
+    { stdin: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' }), env: { CLAUDE_PROJECT_DIR: behind } });
+  if (selected('OC20')) {
+    const r = spawnSync(NODE, [path.join(HOOKS, 'origin-check.js'), '--explain', behind], { encoding: 'utf8', timeout: 30000,
+      env: envWith({ HOOK_POLICY_FILE: POLICIES.hatchery }) });
+    report('OC20', 'debug CLI: --explain <dir> prints the verdict (state behind, origin\'s sha), the context and the owner\'s line', r.status === 0 &&
+      r.stdout.includes('"state": "behind"') && r.stdout.includes(c2) && r.stdout.includes('context: Origin check') &&
+      r.stdout.includes(`owner: ${ownerLine('behind')}`),
+      `exit ${r.status}, stderr ${(r.stderr || '').trim().slice(0, 200)}`, r.stdout);
+  }
+  // OC22-OC24: what the check must never do on its own: wait on a prompt or fetch. No network: the ssh
+  // is a stand-in on PATH, the http origin a local child that answers 401, the promisor the bare origin.
+  const ocPathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+  const ocNoUserConfig = path.join(OCD, 'empty.gitconfig');
+  fs.writeFileSync(ocNoUserConfig, '');
+  const ocHookEnv = (extra) => envWith(Object.assign({ HOOK_POLICY_FILE: POLICIES.hatchery, CLAUDE_PROJECT_DIR: undefined,
+    GIT_CONFIG_GLOBAL: ocNoUserConfig, GIT_CONFIG_NOSYSTEM: '1', GIT_SSH_COMMAND: undefined, GIT_SSH: undefined,
+    GIT_ASKPASS: undefined, SSH_ASKPASS: undefined }, extra));
+  const ocStdin = (cwd) => JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', session_id: 'oc', cwd });
+  if (selected('OC22')) {
+    const bin = path.join(OCD, 'fake-ssh-bin');
+    fs.mkdirSync(bin, { recursive: true });
+    const argsFile = path.join(OCD, 'ssh-args.txt');
+    fs.writeFileSync(path.join(bin, 'ssh'), `#!/bin/sh\necho "$@" >> '${fwd(argsFile)}'\nexit 255\n`, { mode: 0o755 });
+    const sshClone = clone('ssh');
+    og(sshClone, 'remote', 'set-url', 'origin', 'ssh://user@example.invalid/origin.git');
+    const r = run('origin-check', ocStdin(sshClone), ocHookEnv({ [ocPathKey]: `${bin}${path.delimiter}${process.env[ocPathKey]}` }));
+    const args = fs.existsSync(argsFile) ? fs.readFileSync(argsFile, 'utf8') : '';
+    report('OC22', 'an ssh remote: ssh is run with BatchMode=yes (no passphrase or host-key prompt) and the failed check is silent',
+      r.code === 0 && r.stdout === '' && args.includes('BatchMode=yes'), `exit ${r.code}; ssh ran with ${JSON.stringify(args.trim())}`, r.stdout);
+  }
+  if (selected('OC23')) {
+    const srvFile = path.join(OCD, 'auth-server.js');
+    const portFile = path.join(OCD, 'auth-server.port');
+    fs.writeFileSync(srvFile, `const s = require('http').createServer((q, r) => { r.writeHead(401, { 'WWW-Authenticate': 'Basic realm="oc"' }); r.end(); });
+s.listen(0, '127.0.0.1', () => require('fs').writeFileSync(${JSON.stringify(portFile)}, String(s.address().port)));
+setTimeout(() => process.exit(0), 60000);
+`);
+    const srv = require('child_process').spawn(NODE, [srvFile], { stdio: 'ignore' });
+    let port = '';
+    for (let i = 0; i < 100 && port === ''; i++) {
+      try { port = fs.readFileSync(portFile, 'utf8').trim(); } catch (_) { spawnSync(NODE, ['-e', 'setTimeout(() => {}, 50)']); }
+    }
+    const logFile = path.join(OCD, 'askpass.log');
+    const askpass = path.join(OCD, 'askpass.sh');
+    fs.writeFileSync(askpass, `#!/bin/sh\necho "$1" >> '${fwd(logFile)}'\necho oc\n`, { mode: 0o755 });
+    const cfg = path.join(OCD, 'askpass.gitconfig');
+    fs.writeFileSync(cfg, `[core]\n\taskPass = ${fwd(askpass)}\n`);
+    const httpClone = clone('http');
+    og(httpClone, 'remote', 'set-url', 'origin', `http://127.0.0.1:${port}/origin.git`);
+    const r = run('origin-check', ocStdin(httpClone), ocHookEnv({ GIT_CONFIG_GLOBAL: cfg }));
+    srv.kill();
+    const asked = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '';
+    report('OC23', 'an http origin that wants credentials, with an askpass program configured: nothing is asked and the check is silent',
+      port !== '' && r.code === 0 && r.stdout === '' && asked === '', `port ${JSON.stringify(port)}; exit ${r.code}; askpass asked ${JSON.stringify(asked.trim())}`, r.stdout);
+  }
+  if (selected('OC24')) {
+    og(bareO, 'config', 'uploadpack.allowFilter', 'true');
+    og(bareO, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+    for (const [k, v] of [['core.repositoryformatversion', '1'], ['extensions.partialClone', 'origin'],
+      ['remote.origin.promisor', 'true'], ['remote.origin.partialclonefilter', 'blob:none']]) og(behind, 'config', k, v);
+    const r = run('origin-check', ocStdin(behind), ocHookEnv({}));
+    const d = parseDecision(r.stdout);
+    const ctx = d && typeof d.context === 'string' ? d.context : '';
+    const got = spawnSync('git', ['-C', behind, 'cat-file', '-e', `${c2}^{commit}`], { encoding: 'utf8', env: envWith({ GIT_NO_LAZY_FETCH: '1' }) });
+    report('OC24', 'a partial clone: origin\'s tip is not fetched on demand, and the context does not say it was fetched',
+      r.code === 0 && got.status !== 0 && ctx.includes('BEHIND') && !ctx.includes('fetched here but not integrated'),
+      `exit ${r.code}; cat-file exit ${got.status} (0 means the check fetched it); context ${JSON.stringify(ctx.slice(0, 200))}`, r.stdout);
+  }
+}
+
 // ---------- policy files themselves ----------
 // The repository's own policy.json (whatever the project chose) and the examples must load; the
 // Hatchery fixture must equal the loader's defaults, since an absent file means those.
@@ -3291,6 +3497,9 @@ if (selected('CB1')) {
       for (const g of groups) for (const h of g.hooks || []) if (h.type === 'command') hooks.push({ event, matcher: g.matcher || '', h });
     }
     const inputFor = (event, matcher, projectDir) => {
+      // SessionStart (origin-check.js) checks the payload's cwd: sub is outside any repository, so the
+      // run needs no network and is silent; group OC tests what it says.
+      if (event === 'SessionStart') return { hook_event_name: event, source: 'startup', cwd: sub };
       const tool = matcher.split('|')[0] || 'Bash';
       if (event === 'PostToolUse') {
         return { hook_event_name: event, tool_name: tool, cwd: sub, tool_input: { file_path: path.join(sub, 'note.txt') } };
