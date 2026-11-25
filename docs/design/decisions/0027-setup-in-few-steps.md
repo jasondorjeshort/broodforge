@@ -179,3 +179,26 @@ Windows (ADR 0022's trigger).
   Everyone read only; no DACL change ...)" reads "the pipe gets a protected DACL with full control for
   SYSTEM, Administrators and the account that serves, and no other entry" (ADR 0022, Amendments from
   the control pipe fix). The owner's door to the `broodforge` instance is unchanged: Administrators.
+- 2026-11-25: the guided run, the practice repository, the picks, the start and the same-account sign-in
+  (the owner, 2026-11-24 and 2026-11-25; `../../findings/2026-11-25-a-second-setup-built-on-a-stale-checkout.md`,
+  whose answers section is the record; the surface is the companion `0027-setup-guided.md`, the texts
+  `../04-ux-setup.md` and its sibling, the passes P41 to P48 of `../08-implementation-plan-setup-guided.md`).
+  Option C stands. (a) Decision 1's "asks for the rest" is done as a guided run: on a terminal, or with
+  `--guided`, each question is explained in prose and the records are unchanged. (b) Decision 2's "repository
+  URL ... (`--repo`, `--project`)" gains a default, a practice repository made under the root, so
+  `needs-input-repo` goes for a root that has no project. (c) Decision 2's "mode `prompt`" with no prompt was asked again and stands. (d)
+  Decision 3's two waits for objects the owner makes ("waits for the owner's channels by name"; "the `fix`
+  that waits for the owner to make and assign it") become picks from lists in a guided run, with a flag per
+  pick; creating by name stays the default. (e) A step `start` follows `check`: setup always starts the bot
+  in the background on a root whose `discord.mode` is `live` (`--start no` for scripts), through the installed task or unit when
+  there is one, else detached; the closing text "Nothing is running yet ..." remains for `--start no`. (f)
+  Decision 4's single writer is closed at the other end: `serve` listens right after its probe, before its
+  first write, and answers `starting` until its handlers are registered; a reader never sweeps the
+  credential store (ADR 0022, amendment of 2026-11-25). (g) Decision 5's `setup login` gains a form for the
+  `same-account` backend that guides `/register`, `/credential add` and the engine's sign-in from the
+  owner's terminal; Decision 8's "The login relay: until it exists, `setup login` and the browser step stay"
+  is read with ADR 0020's amendment of 2026-11-25, which allows the owner to pass link and code at the host
+  and leaves the direct-message relay unbuilt. (h) Every push, fetch and clone the bot or setup runs can ask
+  nothing (ssh in batch mode with strict host key checking), and setup checks the push with a dry run. Not taken from the second design:
+  a separate `setup discord` command, a scratch-shaped live root, an ids file, a review screen before one
+  write (setup writes per step, and `setup <step>` replaces a key), the mode question.

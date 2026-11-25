@@ -18,9 +18,12 @@ Planned documents (added as we go):
 | `04-ux-session-start.md` | Sibling of 04: the header the agent's prompt opens with (`session show --header`) and the not-started flow when a project hook's runtime is missing (ADR 0025) |
 | `04-ux-session-controls.md` | Sibling of 04: the driver's switches in the venue (policy mode, model and effort, the idle timeout) and the pinned header's three select menus for model, effort and mode |
 | `04-ux-session-end.md` | Sibling of 04: ending a session (the sequence, the summary and transcript, the interrupted session's summaries), the WIP commit of a dirty tree at the end, and `[End and discard]` with its confirm, `refs/aborted/<id>` and the discard's summary |
+| `04-ux-setup.md` | Sibling of 04, the terminal's wording: what a guided `broodforge setup` prints (ADR 0027 as amended 2026-11-25): the conventions, each text's status (approved, or pending the owner's review), and the steps from the root to the channels |
+| `04-ux-setup-start-and-sign-in.md` | Second half of `04-ux-setup.md`: the role pick, the token for pushes and what the clone and the push check print, the check, the start, the first sign-in on a same-account root, and the owner's record with the list of texts waiting for his review |
 | `05-debug-interface.md` | How agents drive, observe, and reproduce every feature from a terminal |
 | `05-debug-interface-discord.md` | Companion to 05: the Discord adapter's drive, observe, reproduce and isolation, including the `discord` commands |
 | `05-debug-interface-discord-live.md` | Sibling of the Discord companion: `serve --discord live` (the gateway, the sweep, the REST surface), the one stderr line per inbound event and its outcomes, every interaction acknowledged, the held interrupted sessions (ADR 0026) |
+| `05-debug-interface-discord-list.md` | Sibling of the Discord companion: `discord list`, read-only over REST (the bot, its guilds, one guild's categories, text channels and roles with the bot's permissions per use and the venue marks), the source of the guided setup's picks |
 | `05-debug-interface-git.md` | Companion to 05: the git handoff's drive, observe, reproduce and isolation, including `worktree check\|bundle\|handoff`, the askpass helper and the commit-msg and pre-push hooks |
 | `05-debug-interface-setup.md` | Companion to 05: `broodforge setup`'s drive, observe, reproduce and isolation (the steps' lines, `--check`, `setup <step>`, `--discord dry-run`, the held control address and `status`'s `config: setup`), the surface itself being ADR 0027's companion |
 | `05-debug-interface-dev-instance.md` | Companion to 05: the kept development instance on the owner's PC (root, instance `dev`, dry-run, the owner's engine, this repository as its project), what distinguishes it from scratch and from the service instance, the agent's loop (the `run` skill), the owner's one credential step |
@@ -33,6 +36,7 @@ Planned documents (added as we go):
 | `08-implementation-plan-discord.md` | Companion to 08: the Discord passes P11 to P12d (the dry-run renderer and outbox, the live gateway, model and effort from Discord, the header's select menus, the held sessions, the audited refusals and the inbound log), under 08's conventions |
 | `08-implementation-plan-session-workflow.md` | Companion to 08: the passes P15 to P19 that follow ADR 0025 (the session never pushes, the push scan, the workflow copy and probe, the hook child chain, injection in a session), under 08's conventions |
 | `08-implementation-plan-setup.md` | Companion to 08: the passes P20 to P26 that build ADR 0027 (the Windows host spike, `setup` host-neutral, the Discord steps, `setup host` on Windows, `config export` and `--from`, `setup login`, the droplet), the machines each verifies on, and which pass lands each command, under 08's conventions |
+| `08-implementation-plan-setup-guided.md` | Companion to 08: the passes P41 to P48 that build ADR 0027's amendment of 2026-11-25 (the reader's open of the credential store, `serve` listening at its probe and answering `starting`, a git that can ask nothing and the push check, `discord list`, the guided run with the practice repository and the picks, the engine search, the start, the same-account sign-in), each with the file of the second setup design it takes as reference, under 08's conventions |
 | `08-implementation-plan-engine-stream.md` | Companion to 08: the passes P28 and P29 from the 2026-10-29 triage (the `rate_limit_event` line as a `rate-limit` event with a per-credential meter; the unknown event shrunk to its type, subtype, length and head), under 08's conventions |
 | `08-implementation-plan-canonical.md` | Companion to 08: the passes P30 and P31 from the 2026-10-29 triage (the canonical fetched and fast-forwarded before the clone; the review fact of ADR 0025 rule 7 measured against the sha the bot bundled at the reviewer's launch), under 08's conventions |
 | `08-implementation-plan-golden-sessions.md` | Companion to 08: the pass P32 (golden sessions: a recorded session's events replayed through the dry-run renderer by `discord render --golden`, its outbox and transcript diffed against the blessed ones, `--update` to re-bless, one transcript per session, the P11 replay fixtures promoted and one golden captured on the dev root), under 08's conventions |
@@ -110,7 +114,12 @@ Decisions so far (this project's own; Hatchery's records are in
   elevated host part, on the PC creating the `broodforge` account with a generated password under
   `%ProgramData%`; `setup login`, `setup service`, `config export` and `setup --from`. Owner's
   answers 2026-10-26; amends 0022; a simple same-account PC default rejected. Companions
-  [setup commands](decisions/0027-setup-commands.md) and [`setup host`](decisions/0027-setup-commands-host.md).
+  [setup commands](decisions/0027-setup-commands.md) and [`setup host`](decisions/0027-setup-commands-host.md). Amended
+  2026-11-25 after a second setup design was compared with this one
+  (`../findings/2026-11-25-a-second-setup-built-on-a-stale-checkout.md`): a guided run on a terminal, a practice
+  repository as the default, picks from lists where the owner declines the create, a `start` step, `serve`
+  listening at its probe, a sign-in step for a same-account root (ADR 0020's relay hold lifted for the host);
+  companion [the guided run](decisions/0027-setup-guided.md).
 - [0028 Landing a session on the default branch](decisions/0028-landing-a-session-on-the-default-branch.md):
   one land procedure in `internal/git`, run by the bot from the canonical, that the session end,
   `/session land`, `session land <id>` and the push word from inside a session (a `Bash` `git push`

@@ -295,6 +295,6 @@ Depends on: P25, P14's droplet rows; the VM.
 | `setup login` (Windows; `--print` and `--done` on every host) | P25 |
 | `setup host`, `setup service`, `setup login` (Linux) | P26 |
 
-Not planned here, as ADR 0027 leaves them out: the login relay (the browser step and `setup login` stay), a
+Not planned here: the direct-message login relay (P48 of `08-implementation-plan-setup-guided.md` is the host form), a
 release of the binary (the build row stays in every count), the engine's sandbox on Windows (ADR 0022's
 trigger).

@@ -273,3 +273,10 @@ application per instance). State and secrets stay 0021's backup and restore.
 - 2026-11-02: On the PC: which shell. The pipe's "default security descriptor" is replaced by an explicit
   one (ADR 0022, Amendments from the control pipe fix): the default grants the creating token's default
   owner, not its user, and refused the owner's own shell on a live instance served by an S4U task.
+- 2026-11-25: extended by `0027-setup-guided.md` (ADR 0027, Amendments, 2026-11-25), which governs where it
+  names a sentence here: the `--repo` row of the flags table and `needs-input-repo` (a practice repository is
+  the default on a root with no project), the `guild` step's typed id, the two waits of `channels` and `role`, the step order (`start`
+  after `check`), the stored-token rule for a token Discord did not answer for, and `setup login` on a
+  `same-account` root. New flags there: `--guided`, `--start`, `--engine-path`, `--project-channel`, `--notice-channel`,
+  `--category`, `--ended-category`, `--role-id`. New codes there: `refused-root`, `refused-start`,
+  `timeout-start`, `needs-input-login`, and the control code `starting`.
