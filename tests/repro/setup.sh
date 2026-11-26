@@ -99,6 +99,12 @@ grep -q "^ok  engine  .*/stub/claude[^/]*  2\.1\.296$" "$work/out" || fail "the 
 bad=$(grep -v -E '^(ok  |fix  (guild|role)  |skip  git-credential  )' "$work/out" || true)
 [ -z "$bad" ] || fail "the fresh run printed: $bad"
 grep -q "$token" "$work/out" "$work/err" "$r1/config/instance.json" "$r1/credentials/store.json" && fail "the token is in the clear"
+# No secret in any file under the root, the log included, nor the key on stderr (its one print is
+# the key line on stdout).
+key1=$(tr -d '\r\n' <"$work/1/t.key")
+grep -rqF -e "$token" -e "$key1" "$r1" && fail "a file under the root holds the token or the key"
+grep -qF "$key1" "$work/err" && fail "the key is on stderr"
+grep -q '^[0-9-]*T[0-9:]*Z  ok  key  .*/1/t\.key$' "$r1/data/setup.log" || fail "data/setup.log has no key record without the key"
 "$bf" config check --root "$r1" >/dev/null || fail "config check fails after setup"
 
 # 2. The rerun: only ok and skip, every Discord step skip, config/ unchanged (ADR 0027,
@@ -169,9 +175,18 @@ show "--check on a half-written config" "$bf" setup --check --root "$work/3/root
 grep -q '^fix  config  no project file' "$work/out" || fail "--check did not find the project file missing"
 [ ! -e "$work/3/root/data" ] || fail "--check created data/"
 
-# 5. --yes with no repository.
-show "--yes without --repo" "$bf" setup --yes --root "$work/4/root" --instance t --wait 1
-[ "$code" = 1 ] && grep -qx 'error: needs-input-repo: pass --repo' "$work/err" || fail "no needs-input-repo"
+# 5. --yes with no repository on a root with no project: the practice repository under the root
+# (decisions/0027-setup-guided.md), no git credential asked, exit 0. The scripted guild has r1's
+# channels by now, so --channels yes makes the practice project's own.
+r4=$work/4/root
+show "--yes without --repo" "$bf" setup --yes --root "$r4" --instance t --channels yes --wait 1 <<<"$token"
+[ "$code" = 0 ] || fail "--yes without --repo exited $code"
+grep -qx 'skip  git-credential  practice' "$work/out" || fail "the practice repository asked for a git credential"
+grep -q '^ok  project  .*/4/root/projects/practice  main$' "$work/out" || fail "no practice repository"
+grep -qx 'ok  check  push  practice  ok' "$work/out" || fail "no push check on the practice repository"
+[ "$(git -C "$r4/projects/practice.git" log --format='%an <%ae>|%cn <%ce>' main)" = 'Broodforge setup <setup@example.com>|Broodforge setup <setup@example.com>' ] ||
+	fail "the practice repository is not one commit by Broodforge setup"
+grep -q '  ok  project  .*/projects/practice  main$' "$r4/data/setup.log" || fail "data/setup.log has no project record"
 
 # 6. No token on stdin: the portal steps as the token's fix, then needs-input-token. Then setup
 # <step> on a present key: replaced while the store holds no entry, then key-in-use.

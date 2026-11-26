@@ -185,6 +185,11 @@ func stepToken(ctx context.Context, s *State) (Line, error) {
 		return s.noConfig(step)
 	}
 	cur := inst.String("discord", "botCredentialId")
+	if s.heldToken != "" && !s.check {
+		// The poll after Discord did not answer for a new token: that token again, as the
+		// call that read it would have gone on.
+		return s.newToken(ctx, inst, cur, s.heldAsk)
+	}
 	if cur == "" {
 		if s.check {
 			return fix(step, textPortal), nil
@@ -231,7 +236,7 @@ func (s *State) newToken(ctx context.Context, inst *config.Doc, old string, ask 
 	var portal Line
 	if old == "" {
 		portal = fix(step, textPortal)
-		if tty {
+		if tty && s.heldToken == "" { // printed before the first read, not on each poll
 			if err := s.emit(portal); err != nil {
 				return Line{}, err
 			}
@@ -240,6 +245,9 @@ func (s *State) newToken(ctx context.Context, inst *config.Doc, old string, ask 
 	for {
 		var value string
 		switch {
+		case s.heldToken != "":
+			// A token Discord did not answer for, held while the poll asks again.
+			value = s.heldToken
 		case tty:
 			v, err := s.prompt.Hidden(textToken)
 			if err != nil {
@@ -258,6 +266,7 @@ func (s *State) newToken(ctx context.Context, inst *config.Doc, old string, ask 
 		}
 		_, verr := s.tryToken(ctx, value)
 		if se, ok := discord.Refused(verr); ok {
+			s.heldToken = ""
 			text := "Discord refused the token: " + se.Reason
 			if tty {
 				if err := s.emit(fix(step, text)); err != nil {
@@ -267,7 +276,14 @@ func (s *State) newToken(ctx context.Context, inst *config.Doc, old string, ask 
 			}
 			return fix(step, text), refused(step, se.Reason+"; Developer Portal, Bot, Reset Token")
 		}
-		// A token Discord did not answer for is stored all the same: the poll asks again with it.
+		if verr != nil {
+			// A new token is stored only once Discord accepted it (decisions/0027-setup-guided.md,
+			// The guided run): held in memory while the poll asks again, so timeout-token leaves
+			// nothing stored.
+			s.heldToken, s.heldAsk = value, ask
+			return noAnswer(step, verr), nil
+		}
+		s.heldToken = ""
 		svc, err := s.service()
 		if err != nil {
 			return Line{}, err
@@ -297,9 +313,6 @@ func (s *State) newToken(ctx context.Context, inst *config.Doc, old string, ask 
 				return Line{}, toControl(err)
 			}
 			detail += "; " + old + " removed"
-		}
-		if verr != nil {
-			return noAnswer(step, verr), nil
 		}
 		return ok(step, detail), nil
 	}

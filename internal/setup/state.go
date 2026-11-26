@@ -4,6 +4,7 @@ package setup
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -28,8 +29,9 @@ type State struct {
 	opt    Options
 	env    Env
 	prompt *prompter
-	check  bool // --check: report, change nothing
-	alone  bool // `setup <step>`: the one way a present key is replaced
+	log    *runLog // <root>/data/setup.log
+	check  bool    // --check: report, change nothing
+	alone  bool    // `setup <step>`: the one way a present key is replaced
 
 	root       string // absolute, slash form
 	instance   string
@@ -47,6 +49,10 @@ type State struct {
 	channelsYes *bool // the channels question's answer once asked
 	wrote       map[string]bool
 	liveNote    string // the role line's note once discord.mode was switched
+	// heldToken is a new bot token Discord did not answer for, held in memory, never stored,
+	// while the token step's poll asks again (heldAsk: the replace question still to come).
+	heldToken string
+	heldAsk   bool
 
 	// --from: the export, read before the root is resolved, and what its import wrote.
 	from     *config.ExportDoc
@@ -71,6 +77,126 @@ func DefaultKeyFile(root, instance string) string {
 		return "/etc/broodforge/" + instance + ".key"
 	}
 	return filepath.ToSlash(filepath.Join(filepath.Dir(filepath.FromSlash(root)), instance+".key"))
+}
+
+// practiceRepo is the repository answer that names the practice repository on a root with no
+// project: the question's default, `--repo practice`, or --yes with no --repo
+// (decisions/0027-setup-guided.md, The practice repository); on a root with a project the
+// literal is refused bad-args. A folder named practice is ./practice.
+const practiceRepo = "practice"
+
+// textPracticeTaken is the refusal of `--repo practice` on a root that has a project. not 04: the
+// coordinator's wording, the owner's review pending.
+const textPracticeTaken = "--repo practice makes the practice repository on a root with no project; this root has one already."
+
+// practiceBare is the practice repository's bare repository, <root>/projects/practice.git, the
+// practice project's repo.//url.
+func (s *State) practiceBare() string {
+	return filepath.ToSlash(filepath.Join(s.root, "projects", practiceRepo+".git"))
+}
+
+// isPractice reports whether url is this root's practice repository.
+func (s *State) isPractice(url string) bool { return url != "" && url == s.practiceBare() }
+
+// absRepo is a repository named by a relative path made absolute against the working directory,
+// slash form, before it is cloned (in <root>/projects) or written as repo.//url; a URL, an
+// scp-like address (git's rule: a colon before any slash) and an absolute path are as given.
+func absRepo(u string) string {
+	if u == "" || strings.Contains(u, "://") || filepath.IsAbs(u) || strings.HasPrefix(u, "/") || strings.HasPrefix(u, `\`) {
+		return u
+	}
+	if i := strings.Index(u, ":"); i > 0 && !strings.ContainsAny(u[:i], `/\`) {
+		return u
+	}
+	abs, err := filepath.Abs(u)
+	if err != nil {
+		return u
+	}
+	return filepath.ToSlash(abs)
+}
+
+// tempRoot is the root step's refusal of a live root inside the OS temporary directory
+// (decisions/0027-setup-guided.md, The guided run): the root or an ancestor is the same file as
+// the temporary directory. The scripted Discord, --discord dry-run and a run without Discord are
+// exempt. "" when the root may be used.
+func (s *State) tempRoot() string {
+	if s.env.Discord == nil || s.env.FakeDiscord || s.opt.DryRun {
+		return ""
+	}
+	tempDir := os.TempDir
+	if s.env.TempDir != nil {
+		tempDir = s.env.TempDir
+	}
+	temp := tempDir()
+	if temp == "" || !inside(s.root, temp) {
+		return ""
+	}
+	return s.root + " is inside the temporary folder " + filepath.ToSlash(temp)
+}
+
+// inside reports whether dir or one of its ancestors is the same file as other (os.SameFile, so
+// letter case and a second spelling of the same folder cannot hide it); dir need not exist. The
+// walk is made on dir as written and on dir with every link on its existing part resolved, so a
+// root reached through a junction or symlink into the temporary directory is inside it too.
+func inside(dir, other string) bool {
+	target, err := os.Stat(other)
+	if err != nil {
+		return false
+	}
+	written := filepath.Clean(filepath.FromSlash(dir))
+	for _, p := range []string{written, resolveLinks(written)} {
+		for d := p; ; d = filepath.Dir(d) {
+			if st, err := os.Stat(d); err == nil && os.SameFile(st, target) {
+				return true
+			}
+			if filepath.Dir(d) == d {
+				break
+			}
+		}
+	}
+	return false
+}
+
+// maxLinks bounds the links resolveLinks follows (a loop of links ends there).
+const maxLinks = 40
+
+// resolveLinks is p with every link on its existing part followed, by hand: a link is what
+// Lstat reports as a symlink or irregular (a Windows directory junction), read with os.Readlink,
+// since filepath.EvalSymlinks does not follow a junction (docs/reference/go-on-windows.md). The
+// part past the first missing component is kept as written; a link that cannot be read ends the
+// walk with the rest as written.
+func resolveLinks(p string) string {
+	for range maxLinks {
+		vol := filepath.VolumeName(p)
+		parts := strings.Split(strings.Trim(p[len(vol):], `/\`), string(filepath.Separator))
+		cur := vol + string(filepath.Separator)
+		followed := false
+		for i, part := range parts {
+			if part == "" {
+				continue
+			}
+			next := filepath.Join(cur, part)
+			fi, err := os.Lstat(next)
+			if err != nil {
+				return filepath.Join(append([]string{next}, parts[i+1:]...)...)
+			}
+			if fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+				if t, err := os.Readlink(next); err == nil {
+					if !filepath.IsAbs(t) {
+						t = filepath.Join(cur, t)
+					}
+					p = filepath.Clean(filepath.Join(append([]string{t}, parts[i+1:]...)...))
+					followed = true
+					break
+				}
+			}
+			cur = next
+		}
+		if !followed {
+			return filepath.Clean(cur)
+		}
+	}
+	return p
 }
 
 // resolve settles the instance name and the root before anything is written: the flags, the
@@ -336,7 +462,8 @@ func (s *State) resolveProject() (bool, error) {
 		case s.check:
 			return false, nil
 		}
-		url, err := s.prompt.Prompt("repo", "repo", textRepo, "")
+		// A root with no project: Enter (and --yes) takes the practice repository.
+		url, err := s.prompt.Prompt("repo", "repo", textRepo, practiceRepo)
 		if err != nil {
 			return false, err
 		}
@@ -345,6 +472,15 @@ func (s *State) resolveProject() (bool, error) {
 		}
 		s.repoURL = url
 	}
+	if s.repoURL == practiceRepo {
+		// The practice repository is for a root with no project only (decisions/
+		// 0027-setup-guided.md, The practice repository).
+		if len(s.projects()) > 0 {
+			return false, control.NewError("bad-args", textPracticeTaken)
+		}
+		s.repoURL = s.practiceBare()
+	}
+	s.repoURL = absRepo(s.repoURL)
 	if s.opt.Project != "" {
 		s.project = s.opt.Project
 		return true, nil

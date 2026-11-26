@@ -14,7 +14,20 @@ Drive. `broodforge setup [<step>] [--root <path>] [--instance <name>] [--repo <u
 <already>` or `fix  <step>  <what the owner does>`; `--json` one object each,
 `{"result":"ok|skip|fix","step":"<step>","detail":"<text>"}`, the `key` step's object adding
 `"key"` and `"path"`, the one print. Every prompt has a flag; `--yes` takes every shown default and
-refuses `needs-input-<step>` (`pass --<flag>`) where there is none. `setup <step>` runs that step
+refuses `needs-input-<step>` (`pass --<flag>`) where there is none. The repository question has a
+default on a root with no project (`decisions/0027-setup-guided.md`, The practice repository):
+Enter, `--repo practice` or `--yes` without `--repo` makes the bare `<root>/projects/practice.git`
+with one commit by `Broodforge setup` and clones the canonical from it; the project id is
+`practice` unless `--project` gives one, `git-credential` prints `skip  git-credential  practice`,
+and nothing leaves the computer. `needs-input-repo` stays for a project file with no `//url` and
+no clone. A repository named by a relative path is made absolute against the working directory
+before it is cloned or written (a folder named practice is `./practice`). A clone with no commit
+on a branch is `fix  project  <name> has no commit on a branch yet; a session needs one to start
+from` and `refused-project`, the clone removed. A run against the real Discord refuses a root
+inside the OS temporary directory before anything is made: `fix  root  <root> is inside the
+temporary folder <temp>`, `refused-root` (the scripted Discord and `--discord dry-run` are
+exempt). A new bot token is stored only once Discord accepts it: while Discord does not answer it
+is held in memory, and `timeout-token` leaves nothing stored. `setup <step>` runs that step
 alone and may replace its keys after `old  <value>` and `new  <value>` records (`--json`:
 `{"step":"<step>","old":<value>,"new":<value>}`) and a yes (`--yes` accepts): the only overwrite of
 a present key; for `token`, `git-credential` and `key` the values are the credential id and the key
@@ -62,7 +75,11 @@ wrote, and `credential list` shows the git credential it added by id. The projec
 repository URL as the comment key `//url` of its `repo` object, which config ignores, so a rerun
 after a refused clone needs no `--repo`. On a dry-run root, `setup --check` without the flag prints
 `fix` for the five Discord steps and no `mismatch` line (the placeholders count as no id), and
-`config show --project <id>` shows `100` and `200` under `channels`.
+`config show --project <id>` shows `100` and `200` under `channels`. Every run that writes appends
+its records to `<root>/data/setup.log`, setup's own file, each after a UTC time, the `old` and
+`new` records too, the `key` record without the key, and its refusal as `<time>  error  <code>
+<message>`; the file is opened once the control address is held, so `--check` and a run refused at
+the bind log nothing. It is how an agent reads a run the owner made at his own terminal.
 
 Reproduce. Discord without Discord: `BROODFORGE_SETUP_FAKE_DISCORD=<script>` makes the five
 Discord steps and `check`'s `discord check` call a scripted Discord in place of the real one, the
@@ -75,7 +92,8 @@ run created, and its `calls` list records every write. It is refused `live-insta
 a scratch root, the scratch root's `remote/scratch.git` as the repository and a stand-in engine on
 `PATH`: a fresh `--yes` run with the token on stdin (the invite and the Manage Roles removal `fix`,
 then `ok`; `check`'s `push  scratch  ok` line, no branch written at the remote), the rerun (only `ok` and `skip`, `config/` unchanged, nothing written to Discord),
-`--check` on an empty root and on a half-written config, `needs-input-repo`, `needs-input-token`
+`--check` on an empty root and on a half-written config, `--yes` without `--repo` making the
+practice repository, no secret in any file under the root or in the log, `needs-input-token`
 with the portal `fix`, `setup key` on a present key then `key-in-use`, `mismatch-key`, `running`
 with a bot on the root, a setup paused at the key (`start-control`, `setup-running`, `status
 --expect setup`), `--json`, a server with channels under `--channels no` (`timeout-channels`,
@@ -87,7 +105,10 @@ turned live against the scripted Discord with `100`, `200` and `10` gone) and `g
 ./internal/setup -run 'TestDryRun|TestPlaceholders'`. The Go proofs: `go test ./internal/setup -run
 'TestSteps|TestRerun|TestRefusals|TestSingleWriter|TestJSON|TestDiscordSteps|TestRole|TestChannels'`,
 `go test ./internal/discord -run 'TestSetupAPI|TestInviteURL|TestFakeSetup'` and `go test
-./internal/cli -run TestProofSetup`. The push check: `go test ./internal/setup -run TestPushCheck` (an
+./internal/cli -run TestProofSetup`. The practice repository, the log, the token held, the temp
+refusal and a relative repository: `go test ./internal/setup -run
+'TestPractice|TestTempRoot|TestTokenHeld|TestLog|TestRepoRelative|TestEmptyCloneRefused'` and `go
+test ./internal/git -run TestPracticeCreate`. The push check: `go test ./internal/setup -run TestPushCheck` (an
 ssh stand-in that serves the clone and refuses the push: `refused-project` twice, then, allowed, the
 stored token reaching it on every check; a remote gone before `--check`: `check-failed`).
 

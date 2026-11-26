@@ -35,7 +35,8 @@ not answer, the token is held in memory; guided, 04's `S3.offline` and Enter try
 
 A live run against the real Discord refuses a root inside the OS temp directory at the `root` step: `fix
 root  <root> is inside the temporary folder <temp>`, then `refused-root`. Inside means `os.SameFile` matches
-`os.TempDir()` against the root or an ancestor. The scripted Discord and `--discord dry-run` are exempt, so
+`os.TempDir()` against the root or an ancestor, the root taken as written and again with every link on
+it, a junction included, resolved by hand. The scripted Discord and `--discord dry-run` are exempt, so
 scratch roots and tests are untouched.
 
 `config.WriteDoc` writes beside the file and renames, so an interrupted run leaves the old file or the new.

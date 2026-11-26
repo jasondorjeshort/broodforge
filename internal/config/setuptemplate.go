@@ -196,16 +196,41 @@ func ReadDoc(path string) (*Doc, bool, error) {
 	return d, true, nil
 }
 
-// WriteDoc writes d to path, its directory made when missing.
+// WriteDoc writes d to path, its directory made when missing: to a new file beside it, then
+// renamed over it (decisions/0027-setup-guided.md), so a run stopped part-way leaves the old file
+// or the new one, never half of one. A failure removes the new file.
 func WriteDoc(path string, d *Doc) error {
 	b, err := d.Bytes()
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(path, b, 0o600)
+	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".new-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	_, werr := f.Write(b)
+	if werr == nil {
+		werr = f.Sync()
+	}
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Chmod(tmp, 0o600)
+	}
+	if werr == nil {
+		werr = os.Rename(tmp, path)
+	}
+	if werr != nil {
+		_ = os.Remove(tmp)
+		return werr
+	}
+	return nil
 }
 
 func (d *Doc) get(key string) (json.RawMessage, bool) {

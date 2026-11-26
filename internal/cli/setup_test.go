@@ -209,9 +209,20 @@ func TestProofSetup(t *testing.T) {
 		t.Errorf("--check created %s", filepath.Dir(r2))
 	}
 
-	// --yes and no repository.
-	r = w.run(t, "setup", "--yes", "--root", w.root("3"), "--instance", w.instance, "--wait", "1")
-	want(t, clitest.Result{Code: r.Code, Stderr: r.Stderr}, 1, "", "error: needs-input-repo: pass --repo\n")
+	// --yes and no repository on a root with no project: the practice repository under the root
+	// (decisions/0027-setup-guided.md), no git credential asked, exit 0, and data/setup.log
+	// holding the records and no secret. The scripted guild has r1's channels by now, so
+	// --channels yes lets setup make the practice project's own.
+	r3 := w.seeded(t, "3")
+	r = w.runIn(t, fakeToken+"\n", "setup", "--yes", "--root", r3, "--instance", w.instance, "--channels", "yes", "--wait", "1")
+	if r.Code != 0 || !strings.Contains(r.Stdout, "skip  git-credential  practice\n") ||
+		!strings.Contains(r.Stdout, "ok  project  "+r3+"/projects/practice  main\n") || !strings.Contains(r.Stdout, "ok  check  push  practice  ok\n") {
+		t.Errorf("--yes without --repo: exit %d %s\n%s", r.Code, r.Stderr, r.Stdout)
+	}
+	if b, err := os.ReadFile(filepath.Join(r3, "data", "setup.log")); err != nil || !strings.Contains(string(b), "  ok  project  "+r3+"/projects/practice  main\n") ||
+		strings.Contains(string(b), fakeToken) {
+		t.Errorf("data/setup.log: %v\n%s", err, b)
+	}
 
 	// A bot on the root: setup is refused running with the owner's text; --check still runs.
 	serve := exec.Command(clitest.Binary(t), "serve", "--root", r1)

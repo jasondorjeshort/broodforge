@@ -106,6 +106,10 @@ var rootDirs = []string{"config/projects", "data", "credentials", "projects", "s
 
 // stepRoot makes the root's directories and data/store.sqlite with its migrations.
 func stepRoot(_ context.Context, s *State) (Line, error) {
+	if msg := s.tempRoot(); msg != "" {
+		// Under --check; a run that writes is refused before the bind (Run).
+		return fix("root", msg), refused("root", msg)
+	}
 	var missing []string
 	for _, d := range rootDirs {
 		if st, err := os.Stat(filepath.Join(s.root, d)); err != nil || !st.IsDir() {
@@ -239,11 +243,12 @@ func stepConfig(_ context.Context, s *State) (Line, error) {
 	pfile := "config/projects/" + s.project + ".json"
 	if known {
 		name := RepoName(s.repoURL)
-		if name == "" {
-			name = s.project
+		if name == "" || s.isPractice(s.repoURL) {
+			name = s.project // the practice project's name is its id
 		}
 		forge, handoff := "", config.HandoffPush
-		if strings.Contains(strings.ToLower(s.repoURL), "github.com") {
+		// The practice repository is a folder under the root, whatever the root's path holds.
+		if !s.isPractice(s.repoURL) && strings.Contains(strings.ToLower(s.repoURL), "github.com") {
 			forge, handoff = config.ForgeGitHub, config.HandoffPullRequest
 		}
 		ptmpl := config.SetupProject(config.SetupProjectOptions{ID: s.project, Name: name,
@@ -626,6 +631,9 @@ func stepGitCredential(_ context.Context, s *State) (Line, error) {
 	if err != nil || l != nil {
 		return deref(l), err
 	}
+	if s.isPractice(s.pushURL(pdoc)) {
+		return skip(step, practiceRepo), nil // a folder under the root: no token pushes there
+	}
 	cur := pdoc.String("repo", "gitCredentialId")
 	deferred := skip(step, "deferred; add it later with setup git-credential")
 	if s.check {
@@ -777,6 +785,9 @@ func stepProject(ctx context.Context, s *State) (Line, error) {
 			}
 			return s.afterClone(ctx, pdoc, canonical, ok(step, canonical+"  "+s.repoURL), nil)
 		}
+		if msg, empty := emptyClone(ctx, have, canonical); empty {
+			return fix(step, msg), refused(step, msg)
+		}
 		if pdoc.String("repo", "defaultBranch") == "" && !s.check {
 			l, err := s.defaultBranch(ctx, s.project, pdoc, canonical)
 			return s.afterClone(ctx, pdoc, canonical, l, err)
@@ -794,7 +805,7 @@ func stepProject(ctx context.Context, s *State) (Line, error) {
 		if err := checkRepoURL(url); err != nil {
 			return Line{}, err
 		}
-		s.repoURL = url
+		s.repoURL = absRepo(url)
 	}
 	if pdoc.String("repo", config.SetupURLKey) != s.repoURL {
 		// Kept in the project file, so the rerun the refused clone's fix asks for finds it.
@@ -806,7 +817,37 @@ func stepProject(ctx context.Context, s *State) (Line, error) {
 			return Line{}, err
 		}
 	}
+	if s.isPractice(s.repoURL) && !exists(s.repoURL) {
+		return s.practice(ctx, pdoc, canonical)
+	}
 	return s.clone(ctx, s.project, pdoc, s.repoURL, canonical)
+}
+
+// practice makes the practice repository and its canonical (git.CreatePractice), then writes the
+// default branch and runs the push check as after a clone. Nothing leaves the computer.
+func (s *State) practice(ctx context.Context, pdoc *config.Doc, canonical string) (Line, error) {
+	const step = "project"
+	if _, err := git.CreatePractice(ctx, s.repoURL, canonical); err != nil {
+		msg := control.OneLine(err.Error())
+		var ge *git.Error
+		if errors.As(err, &ge) {
+			msg = ge.Message
+		}
+		msg = "the practice repository: " + msg
+		return fix(step, msg), refused(step, msg)
+	}
+	l, err := s.defaultBranch(ctx, s.project, pdoc, canonical)
+	return s.afterClone(ctx, pdoc, canonical, l, err)
+}
+
+// emptyClone is the project step's refusal of a clone with no commit on the branch its HEAD
+// names: a session needs one to start from.
+func emptyClone(ctx context.Context, url, canonical string) (string, bool) {
+	branch, err := git.HeadBranch(ctx, canonical)
+	if err == nil && git.LocalCommit(ctx, git.Session{Canonical: canonical, DefaultBranch: branch}) != "" {
+		return "", false
+	}
+	return RepoName(url) + " has no commit on a branch yet; a session needs one to start from", true
 }
 
 // otherProjects clones every project but the settled one whose canonical is missing and whose
@@ -886,6 +927,12 @@ func (s *State) clone(ctx context.Context, id string, pdoc *config.Doc, url, can
 			msg = ge.Message
 		}
 		msg += "; add the token with setup git-credential and rerun"
+		return fix(step, msg), refused(step, msg)
+	}
+	if msg, empty := emptyClone(ctx, url, canonical); empty {
+		// The clone this run made goes again, so the next run clones anew once the repository
+		// has a commit; its repo.//url stays for that run.
+		_ = os.RemoveAll(canonical)
 		return fix(step, msg), refused(step, msg)
 	}
 	l, err := s.defaultBranch(ctx, id, pdoc, canonical)

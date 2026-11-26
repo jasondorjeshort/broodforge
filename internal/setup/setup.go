@@ -167,6 +167,9 @@ type Env struct {
 	// service` installs) runs the bot on this root; the closing line depends on it. nil is
 	// cannot tell, read as no service: `setup service` (P23) is not built, so the CLI sets none.
 	ServiceInstalled func() bool
+	// TempDir is the OS temporary directory a live root may not be inside (decisions/
+	// 0027-setup-guided.md, The guided run); nil is os.TempDir.
+	TempDir func() string
 }
 
 // pollEvery is how often a waiting fix is tried again.
@@ -191,8 +194,9 @@ func Run(ctx context.Context, o Options, env Env) error {
 		}
 		steps = steps[i : i+1]
 	}
-	s := &State{opt: o, env: env, check: o.Check, alone: o.Step != "",
+	s := &State{opt: o, env: env, check: o.Check, alone: o.Step != "", log: &runLog{clock: env.Clock},
 		prompt: &prompter{in: newLineReader(env.Stdin), out: env.Stderr, tty: env.TTY, yes: o.Yes, echoOff: env.EchoOff}}
+	defer s.log.close()
 	if o.From != "" {
 		if err := s.readExport(); err != nil {
 			return err
@@ -200,6 +204,13 @@ func Run(ctx context.Context, o Options, env Env) error {
 	}
 	if err := s.resolve(); err != nil {
 		return err
+	}
+	if msg := s.tempRoot(); msg != "" && !s.check {
+		// Refused before the bind, which makes data/ on a Unix host: nothing is made or logged.
+		if err := s.emit(fix("root", msg)); err != nil {
+			return err
+		}
+		return refused("root", msg)
 	}
 	if env.FakeDiscord || o.DryRun {
 		// An instance file that cannot be read cannot show the root is not live: refused. With
@@ -233,14 +244,21 @@ func Run(ctx context.Context, o Options, env Env) error {
 			return err
 		}
 		defer b.close()
+		// The log opens once the address is held: a run refused at the bind logs nothing.
+		if err := s.log.open(s.root); err != nil {
+			return err
+		}
 		if s.from != nil {
 			if err := s.importExport(); err != nil {
+				s.log.refusal(err)
 				return err
 			}
 		}
 	}
 	defer s.close()
-	return s.run(ctx, steps)
+	err := s.run(ctx, steps)
+	s.log.refusal(err)
+	return err
 }
 
 // StepNames is every step's name, in order.
@@ -332,6 +350,12 @@ func (s *State) emit(l Line) error {
 	if l.Result == ResultFix && s.check && !slices.Contains(s.fixed, l.Step) {
 		s.fixed = append(s.fixed, l.Step)
 	}
+	// The log has the record as text, the key's line without the key.
+	logged := l.Detail
+	if l.Key != "" {
+		logged = l.Path
+	}
+	s.log.record(l.Result.String() + "  " + l.Step + "  " + orDash(logged))
 	if s.opt.JSON {
 		return writeJSON(s.env.Stdout, lineJSON{l.Result.String(), l.Step, l.Detail, l.Key, l.Path})
 	}
@@ -349,6 +373,8 @@ func (s *State) emit(l Line) error {
 // replace is `setup <step>`'s overwrite of a present key: the old and new records, then the
 // question (--yes accepts). Values are an id, a path or a plain setting, never a secret.
 func (s *State) replace(step, old, new string) (bool, error) {
+	s.log.record("old  " + old)
+	s.log.record("new  " + new)
 	if s.opt.JSON {
 		if err := writeJSON(s.env.Stdout, replaceJSON{step, old, new}); err != nil {
 			return false, err

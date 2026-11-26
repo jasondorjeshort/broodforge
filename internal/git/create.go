@@ -210,6 +210,103 @@ func CloneCanonical(ctx context.Context, askpass, url, dir string, token []byte)
 	return err
 }
 
+// The practice repository's branch and its one commit's author and committer
+// (decisions/0027-setup-guided.md, The practice repository).
+const (
+	practiceBranch = "main"
+	practiceName   = "Broodforge setup"
+	practiceEmail  = "setup@example.com"
+	practiceReadme = "A practice repository made by broodforge setup. Each session's branch appears here as\n" +
+		"broodforge/<instance>/<session>; nothing leaves this computer.\n"
+)
+
+// CreatePractice makes setup's practice repository (decisions/0027-setup-guided.md, The practice
+// repository): the bare repository bare with one commit on main (a README, author and committer
+// both Broodforge setup, no signing, no hooks, as the scratch commands commit), and the canonical
+// checkout canonical cloned from it with origin kept and main tracking origin/main. Neither path
+// may exist, a link included (Lstat: a dangling junction or symlink is there, not absent); a
+// failure removes what this call made, the topmost directory it created on each path, so the next
+// run starts again and nothing that was there before is touched. It returns the branch. A
+// refusal is an *Error with code clone.
+func CreatePractice(ctx context.Context, bare, canonical string) (branch string, err error) {
+	var made []string
+	for _, p := range []string{bare, canonical} {
+		if _, err := os.Lstat(p); err == nil || !errors.Is(err, os.ErrNotExist) {
+			return "", &Error{Code: CodeClone, Message: filepath.ToSlash(p) + " exists"}
+		}
+		made = append(made, topMissing(p))
+	}
+	defer func() {
+		if err != nil {
+			for _, p := range made {
+				_ = os.RemoveAll(p)
+			}
+		}
+	}()
+	for _, p := range []string{bare, canonical} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			return "", &Error{Code: CodeClone, Message: err.Error()}
+		}
+	}
+	// No hook runs (a reference-transaction hook runs even for init), nothing is signed and no
+	// line ending is converted or refused (core.autocrlf with core.safecrlf fails the add),
+	// whatever the account's configuration says; author and committer are setup's.
+	who := []spawn.Var{{Name: "GIT_AUTHOR_NAME", Value: practiceName}, {Name: "GIT_AUTHOR_EMAIL", Value: practiceEmail},
+		{Name: "GIT_COMMITTER_NAME", Value: practiceName}, {Name: "GIT_COMMITTER_EMAIL", Value: practiceEmail}}
+	safe := []string{"-c", "core.hooksPath=" + os.DevNull, "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false"}
+	git := func(dir string, args ...string) error {
+		_, err := run(ctx, CodeClone, dir, who, append(append([]string{}, safe...), args...)...)
+		return err
+	}
+	if err := git(filepath.Dir(bare), "init", "--quiet", "--bare", "-b", practiceBranch, "--", bare); err != nil {
+		return "", err
+	}
+	if err := git(filepath.Dir(canonical), "clone", "--quiet", "--", bare, canonical); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(canonical, "README"), []byte(practiceReadme), 0o600); err != nil {
+		return "", &Error{Code: CodeClone, Message: err.Error()}
+	}
+	ref := "refs/heads/" + practiceBranch
+	for _, s := range []struct {
+		dir  string
+		args []string
+	}{
+		// An empty clone's HEAD names init.defaultBranch, which the account may set otherwise.
+		{canonical, []string{"symbolic-ref", "HEAD", ref}},
+		{canonical, []string{"add", "--", "README"}},
+		{canonical, []string{"commit", "--quiet", "-m", "Practice repository"}},
+		// The bare repository fetches the commit rather than receiving a push: a push's
+		// receive-pack runs without this process's -c (local transport clears it), so the
+		// account's hooks would run there.
+		{bare, []string{"fetch", "--quiet", "--no-tags", "--", canonical, ref + ":" + ref}},
+		{canonical, []string{"fetch", "--quiet", "origin"}},
+		{canonical, []string{"branch", "--quiet", "--set-upstream-to=origin/" + practiceBranch, practiceBranch}},
+		{canonical, []string{"remote", "set-head", "origin", practiceBranch}},
+	} {
+		if err := git(s.dir, s.args...); err != nil {
+			return "", err
+		}
+	}
+	return practiceBranch, nil
+}
+
+// topMissing is the topmost directory on p's path that does not exist (Lstat), p itself when its
+// parent exists: what making p creates.
+func topMissing(p string) string {
+	p = filepath.Clean(p)
+	for {
+		parent := filepath.Dir(p)
+		if parent == p {
+			return p
+		}
+		if _, err := os.Lstat(parent); !errors.Is(err, os.ErrNotExist) {
+			return p // there, or not known to be missing: never removed
+		}
+		p = parent
+	}
+}
+
 // OriginURL is the URL of remote in the checkout at dir.
 func OriginURL(ctx context.Context, dir, remote string) (string, error) {
 	out, err := run(ctx, CodeClone, dir, nil, "remote", "get-url", remote)

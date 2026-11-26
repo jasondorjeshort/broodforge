@@ -107,6 +107,9 @@ func (f *fixture) env(stdin io.Reader, stdout io.Writer) setup.Env {
 		},
 		Clock:   &fakeClock{now: time.Unix(0, 0)},
 		Install: f.dir,
+		// The fixture's scripted Discord is not marked FakeDiscord, so the root is judged against
+		// the temporary directory: one that holds no fixture root (TestTempRoot injects its own).
+		TempDir: func() string { return filepath.Join(f.dir, "no-temp") },
 		Checks: func(context.Context, string) []setup.Echo {
 			return []setup.Echo{{OK: true, Text: "config check  ok  1  0"}, {OK: true, Text: "spawn preflight  ok  backend  same-account"}}
 		},
@@ -342,9 +345,11 @@ func TestRefusals(t *testing.T) {
 			t.Errorf("--check created %s: %v", filepath.Dir(f.root), err)
 		}
 	})
-	t.Run("needs-input-repo", func(t *testing.T) {
+	t.Run("needs-input-repo off a terminal without --yes", func(t *testing.T) {
+		// --yes takes the practice repository (TestPractice); off a terminal without it the
+		// repository question is refused as every question is.
 		f := newFixture(t)
-		_, c := f.run("", func(o *setup.Options) { o.Repo = "" })
+		_, c := f.run("", func(o *setup.Options) { o.Repo, o.Yes = "", false })
 		if c != "needs-input-repo" {
 			t.Errorf("code %q", c)
 		}
