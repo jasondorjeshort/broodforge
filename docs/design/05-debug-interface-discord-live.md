@@ -50,8 +50,8 @@ the fake engine; a guild bug is first a recorded interaction or message JSON fed
 `onInteraction` or `onMessage` there; `TestLiveHeld` loads an interrupted row before `prepare`, runs the
 sweep against a channel carrying its mark and then the coalescer, and sees the notice's `CreateMessage` in
 that channel and no `has no venue` warning.
-Isolation. Only `serve --discord live` and `discord check` connect, both to the guild
-configured or given; a value without a bot token's shape is refused before any connection.
+Isolation. Only `serve --discord live`, `discord check` and `discord list` connect, the last two over REST
+alone and `check` to the guild configured or given; a value without a bot token's shape is refused before any connection.
 
 ## Inbound log and held sessions (P12c and P12d, ADR 0026)
 

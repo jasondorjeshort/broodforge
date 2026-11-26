@@ -82,7 +82,7 @@ refusal's code. The token is never printed: an error's text has the token's lite
 
 Observe. The rows; `discord check` for the configured channels alone; `credential list` for which token.
 Reproduce. A wrong pick, a missing permission or a venue the sweep did not bind is one line: `discord list
---guild <id> --kind channel --all --json`. In tests [no-check: written by P44], `go test ./internal/discord
+--guild <id> --kind channel --all --json`. In tests, `go test ./internal/discord
 -run 'TestList|TestVenueMark'` feeds the package's fake REST a guild page of 200 and a short one, a guild with
 a channel outside any category, a category with two channels, one denied view by an overwrite, a channel
 carrying a venue mark, a voice channel, `@everyone`, the bot's managed role, another managed role and an

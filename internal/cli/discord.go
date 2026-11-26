@@ -102,8 +102,26 @@ var discordCheck = Command{
 // CodeDiscordMissing is `discord check` finding a channel, a permission or the intent missing.
 const CodeDiscordMissing = "discord-missing"
 
+// discordList is `broodforge discord list [--guild <id>] [--kind <kind>[,<kind>]] [--credential
+// <id>] [--expect <value>] [--json]` (file), 05-debug-interface-discord-list.md: over REST only
+// and read-only, the bot and every guild it is in, or the bot, one guild and its categories,
+// text channels and roles, each with the bot's permissions for its uses. The token is never
+// printed; an error's text has its literal masked.
+var discordList = Command{
+	Name:   "discord list",
+	Class:  ClassFile,
+	Expect: true,
+	List:   true,
+	Flags: []Flag{
+		{Name: "guild", Kind: FlagString, Value: "<id>", Usage: "list this guild's categories, text channels and roles instead of the bot's guilds"},
+		{Name: "kind", Kind: FlagString, Value: "<kind>[,<kind>]", Usage: "keep only these rows: bot, guild, category, channel, role"},
+		{Name: "credential", Kind: FlagString, Value: "<id>", Usage: "the bot-token credential; default discord.botCredentialId"},
+	},
+	Local: runDiscordList,
+}
+
 func init() {
-	commands = append(commands, &discordCheck, &discordRender, &discordInject, &sessionOutbox, &sessionTranscript)
+	commands = append(commands, &discordCheck, &discordList, &discordRender, &discordInject, &sessionOutbox, &sessionTranscript)
 	positionals[&discordInject] = []string{injectArgs}
 	variadic[&discordInject] = true
 	positionals[&sessionOutbox] = []string{"id"}
@@ -519,24 +537,12 @@ func runDiscordCheck(ctx context.Context, env *Env) error {
 		guild = d.GuildID
 	}
 	refuse := func(msg string) error { return control.NewError(stepDiscord, msg) }
-	switch {
-	case guild == "":
+	if guild == "" {
 		return refuse("no guild: give --guild <id> or set discord.guildId")
-	case d.BotCredentialID == "":
-		return refuse("discord.botCredentialId is not set; add the token with credential add --instance --kind bot-token")
 	}
-	keyPath, err := credentials.KeyPath(env.Root, c.Instance.InstanceName, c.Instance.Credentials.KeyFile, os.LookupEnv)
-	if err != nil {
-		return refuse(refusalText(err))
-	}
-	st, err := openStoreAt(env.Root)
+	token, err := discordToken(env.Root, c, "")
 	if err != nil {
 		return err
-	}
-	token, err := credentials.BotToken(st, env.Root, keyPath, d.BotCredentialID)
-	st.Close()
-	if err != nil {
-		return refuse(refusalText(err))
 	}
 	var chans []discord.CheckChannel
 	for _, ch := range c.Channels() {
@@ -556,7 +562,7 @@ func runDiscordCheck(ctx context.Context, env *Env) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	res, err := discord.Check(ctx, string(token), guild, chans)
+	res, err := discord.Check(ctx, token, guild, chans)
 	if err != nil {
 		return refuse(control.OneLine(err.Error()))
 	}
@@ -588,6 +594,174 @@ func refusalText(err error) string {
 		return e.Message
 	}
 	return control.OneLine(err.Error())
+}
+
+// discordToken is the bot token `discord check` and `discord list` connect with: the credential
+// named, else discord.botCredentialId; with neither, or any failure to read it, start-discord, as
+// serve gives it. credentials.BotToken opens the store file as a reader, without the writer's
+// sweep of temp files (P41), so this may run beside a serving bot.
+func discordToken(root string, c *config.Config, named string) (string, error) {
+	refuse := func(msg string) error { return control.NewError(stepDiscord, msg) }
+	id := named
+	if id == "" {
+		id = c.Instance.Discord.BotCredentialID
+	}
+	if id == "" {
+		return "", refuse("discord.botCredentialId is not set; add the token with credential add --instance --kind bot-token")
+	}
+	keyPath, err := credentials.KeyPath(root, c.Instance.InstanceName, c.Instance.Credentials.KeyFile, os.LookupEnv)
+	if err != nil {
+		return "", refuse(refusalText(err))
+	}
+	st, err := openStoreAt(root)
+	if err != nil {
+		return "", err
+	}
+	token, err := credentials.BotToken(st, root, keyPath, id)
+	st.Close()
+	if err != nil {
+		return "", refuse(refusalText(err))
+	}
+	return string(token), nil
+}
+
+// listColumns are each row kind's text columns; the bot row's messageContent prints as
+// `message-content:on|off`.
+var listColumns = map[string][]string{
+	discord.ListKindBot:      {"kind", "id", "name", "applicationId", "applicationName", "messageContent"},
+	discord.ListKindGuild:    {"kind", "id", "name"},
+	discord.ListKindCategory: {"kind", "id", "name", "sessions"},
+	discord.ListKindChannel:  {"kind", "id", "name", "parent", "project", "notice", "venue"},
+	discord.ListKindRole:     {"kind", "id", "name", "use"},
+}
+
+// listBotText is the bot row as text mode prints it.
+type listBotText struct {
+	discord.ListBot
+	MessageContent string `json:"messageContent"`
+}
+
+// listRow is one row of `discord list` as printed: its kind and its JSON object.
+type listRow struct {
+	kind string
+	raw  json.RawMessage
+}
+
+// rowOf encodes one row without HTML escaping, so a name with `<` or `&` prints as written.
+func rowOf[T listBotText | discord.ListBot | discord.ListGuild | discord.ListCategory | discord.ListChannel | discord.ListRole](kind string, v T) (listRow, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return listRow{}, err
+	}
+	return listRow{kind, bytes.TrimSpace(b.Bytes())}, nil
+}
+
+// listRows is the listing's rows in 05's order, the bot's first: its JSON object with --json,
+// else with messageContent as text mode prints it.
+func listRows(res discord.ListResult, jsonMode bool) ([]listRow, error) {
+	var rows []listRow
+	var errs []error
+	add := func(r listRow, err error) {
+		rows = append(rows, r)
+		errs = append(errs, err)
+	}
+	if jsonMode {
+		add(rowOf(discord.ListKindBot, res.Bot))
+	} else {
+		onOff := "message-content:off"
+		if res.Bot.MessageContent {
+			onOff = "message-content:on"
+		}
+		add(rowOf(discord.ListKindBot, listBotText{res.Bot, onOff}))
+	}
+	for _, x := range res.Guilds {
+		add(rowOf(discord.ListKindGuild, x))
+	}
+	for _, x := range res.Categories {
+		add(rowOf(discord.ListKindCategory, x))
+	}
+	for _, x := range res.Channels {
+		add(rowOf(discord.ListKindChannel, x))
+	}
+	for _, x := range res.Roles {
+		add(rowOf(discord.ListKindRole, x))
+	}
+	return rows, errors.Join(errs...)
+}
+
+// listFn is discord.List; a test replaces it to answer without Discord.
+var listFn = discord.List
+
+func runDiscordList(ctx context.Context, env *Env) error {
+	guild := env.String("guild")
+	if guild != "" {
+		// Digits alone are not enough: an id is a uint64, so 20 digits may overflow it.
+		if _, err := strconv.ParseUint(guild, 10, 64); err != nil {
+			return &usageError{fmt.Sprintf("discord list: --guild %q: want a Discord id, decimal digits", guild)}
+		}
+	}
+	kinds := map[string]bool{}
+	if k := env.String("kind"); k != "" {
+		for _, w := range strings.Split(k, ",") {
+			if listColumns[w] == nil {
+				return &usageError{fmt.Sprintf("discord list: --kind %q: want %s", w, strings.Join(discord.ListKinds, ", "))}
+			}
+			kinds[w] = true
+		}
+	}
+	c, err := config.Load(env.Root, credentialExists)
+	if err != nil {
+		return configFailure(env, err)
+	}
+	token, err := discordToken(env.Root, c, env.String("credential"))
+	if err != nil {
+		return err
+	}
+	// The token's literal never reaches stderr, whatever an error's text carries.
+	mask := func(s string) string {
+		s = control.OneLine(s)
+		if token != "" {
+			s = strings.ReplaceAll(s, token, discord.Masked)
+		}
+		return s
+	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	res, err := listFn(ctx, token, guild)
+	var le *discord.ListError
+	switch {
+	case errors.As(err, &le):
+		return control.NewError(le.Code, mask(le.Message))
+	case err != nil:
+		return control.NewError(stepDiscord, mask(err.Error()))
+	}
+	return printListing(env.Out, res, env.JSON, kinds)
+}
+
+// printListing prints the rows --kind keeps (all when kinds is empty), then cuts at the list's
+// limit, so --limit counts the rows kept; the outcome token is `bot` whatever is printed.
+func printListing(out *Printer, res discord.ListResult, jsonMode bool, kinds map[string]bool) error {
+	rows, err := listRows(res, jsonMode)
+	if err != nil {
+		return err
+	}
+	out.SetToken(discord.ListKindBot)
+	printed := 0
+	for _, r := range rows {
+		if len(kinds) > 0 && !kinds[r.kind] {
+			continue
+		}
+		if out.limit >= 0 && printed >= out.limit {
+			break
+		}
+		if err := out.Record(r.raw, listColumns[r.kind]); err != nil {
+			return err
+		}
+		printed++
+	}
+	return nil
 }
 
 // discordCredentials is /credential's view of the credential store (discord.Credentials): the

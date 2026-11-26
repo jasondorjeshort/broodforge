@@ -129,7 +129,7 @@ id; it writes no settings, since the hook's settings file is per session. `crede
 Discord bot token (provider `discord`, no user, `user_id` null): `--instance` is exclusive with
 `--user` (a usage error), the value is read from stdin, and `bot-token` with `--user` is
 `bad-kind`; it is the kind `discord.botCredentialId` names, and only the gateway and `discord
-check` read its value. `credential login
+check|list` read its value. `credential login
 <id>` prints the exact command the user runs to complete the engine's own login into that
 directory (spike C25's, `CLAUDE_CONFIG_DIR=<dir> <engine.path> auth login`, sh quoting); `credential login <id> --done` records `usable` once the owner
 has run it; a `bot-token` has no login (`bad-kind`); `--relay`, ADR 0022's relay, is not built
@@ -284,7 +284,7 @@ Isolation. A rehearsal is itself a scratch root; the nightly job is never starte
 
 ## The Discord adapter
 
-Moved to `05-debug-interface-discord.md`: `discord check|render|inject`, the dry-run renderer, its outbox and pacing, `panel post|show`, and what only a live guild exercises.
+Moved to `05-debug-interface-discord.md`: `discord check|render|inject`, the dry-run renderer, its outbox and pacing, `panel post|show`, and what only a live guild exercises. `discord list`: `05-debug-interface-discord-list.md`.
 
 ## Command tree
 
@@ -296,5 +296,5 @@ broodforge [--root <path>] [--json]
   session list|show|tail|outbox|transcript|reach-report   engine run|record   workflow render|probe
   hook pre-tool-use|try|cases                        worktree list|check|bundle|handoff|forget|adopt
   usage  audit  panel post|show                        backup snapshot|verify|rehearse
-  discord check|render|inject                        spawn preflight   engine-entry (internal)
+  discord check|list|render|inject                   spawn preflight   engine-entry (internal)
 ```
