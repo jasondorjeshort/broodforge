@@ -329,3 +329,49 @@ func TestServiceBotToken(t *testing.T) {
 		t.Errorf("BotToken after remove: %v", err)
 	}
 }
+
+// TestReaderLeavesTempFiles: the reader's open (BotToken for `discord check` and `setup
+// --check`, OpenReader for the standalone API-key read) reads a value and leaves a writer's
+// temp file beside the store, which may be between its creation and its rename; OpenVault, the
+// writer's open, sweeps it (ADR 0022, amended 2026-11-25).
+func TestReaderLeavesTempFiles(t *testing.T) {
+	svc, st, root := newService(t)
+	keyFile := filepath.Join(root, "test.key")
+	bot, err := svc.AddInstance(KindBotToken, "bot", []byte("placeholder"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, err := svc.Add(KindAPIKey, "1001", "k", []byte("scratch"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := filepath.Join(root, "credentials", ".store-789.json")
+	if err := os.WriteFile(pending, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := BotToken(st, root, keyFile, bot.ID); err != nil || string(v) != "placeholder" {
+		t.Errorf("BotToken: %q %v", v, err)
+	}
+	if _, err := os.Stat(pending); err != nil {
+		t.Errorf("BotToken removed the writer's temp file: %v", err)
+	}
+	v, err := OpenReader(StorePath(root), keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := v.Get(api.StoreRef); err != nil || string(got) != "scratch" {
+		t.Errorf("OpenReader Get: %q %v", got, err)
+	}
+	if _, err := os.Stat(pending); err != nil {
+		t.Errorf("OpenReader removed the writer's temp file: %v", err)
+	}
+	if _, err := OpenReader(StorePath(root), filepath.Join(root, "missing.key")); code(err) != CodeKeyMissing {
+		t.Errorf("OpenReader without a key file: %v", err)
+	}
+	if _, err := OpenVault(StorePath(root), keyFile); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(pending); err == nil {
+		t.Error("OpenVault left a stale temp file")
+	}
+}

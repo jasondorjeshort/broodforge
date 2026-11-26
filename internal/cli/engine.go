@@ -486,7 +486,7 @@ func standaloneRequest(root string, c *config.Config, credID, cwd, mode string) 
 		}
 		ref := rec.StoreRef
 		secret = func(string) ([]byte, error) {
-			v, err := credentials.OpenVault(credentials.StorePath(root), keyFile)
+			v, err := credentials.OpenReader(credentials.StorePath(root), keyFile)
 			if err != nil {
 				return nil, credentialError(err)
 			}

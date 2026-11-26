@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jasondorjeshort/broodforge/internal/cli/clitest"
+	"github.com/jasondorjeshort/broodforge/internal/spawn/spawntest"
 )
 
 // The P3 Proof (08-implementation-plan.md) on the built binary: `engine run --fake`. Run with
@@ -151,5 +152,40 @@ func TestEngineRunErrors(t *testing.T) {
 	r = clitest.Run(t, nil, "engine", "run", "--fake", fixtures+"no-such-fixture", "--prompt", "x")
 	if r.Code != 1 || !strings.HasPrefix(r.Stderr, "error: bad-fixture: ") {
 		t.Errorf("missing dir: exit %d stderr %q", r.Code, r.Stderr)
+	}
+}
+
+// TestEngineRealReaderLeavesStoreTemp: the standalone API-key read of engine run --real and
+// engine record opens the store as a reader, so a write's temp file beside the store, which a
+// serving bot may be about to rename, survives both (ADR 0022, amended 2026-11-25).
+func TestEngineRealReaderLeavesStoreTemp(t *testing.T) {
+	root, _, key := realRoot(t)
+	pending := filepath.Join(root, "credentials", ".store-456.json")
+	if err := os.WriteFile(pending, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(t.TempDir(), "standin.json")
+	r := clitest.Run(t, standinEnv(t, "basic", 2, log), "--root", root, "engine", "run", "--real", "--credential", key,
+		"--cwd", t.TempDir(), "--prompt", "x")
+	if r.Code != 0 {
+		t.Fatalf("engine run --real: exit %d stderr %q", r.Code, r.Stderr)
+	}
+	if rec, err := spawntest.ReadRecord(log); err != nil || !rec.Has("ANTHROPIC_API_KEY") {
+		t.Errorf("engine run --real did not read the key: %v", err)
+	}
+	if _, err := os.Stat(pending); err != nil {
+		t.Errorf("engine run --real removed the writer's temp file: %v", err)
+	}
+	log2 := filepath.Join(t.TempDir(), "standin2.json")
+	r = clitest.Run(t, standinEnv(t, "basic", 1, log2), "--root", root, "engine", "record", "--credential", key,
+		"--cwd", t.TempDir(), "--out", filepath.Join(t.TempDir(), "rec"), "--prompt", "x")
+	if r.Code != 0 {
+		t.Fatalf("engine record: exit %d stderr %q", r.Code, r.Stderr)
+	}
+	if rec, err := spawntest.ReadRecord(log2); err != nil || !rec.Has("ANTHROPIC_API_KEY") {
+		t.Errorf("engine record did not read the key: %v", err)
+	}
+	if _, err := os.Stat(pending); err != nil {
+		t.Errorf("engine record removed the writer's temp file: %v", err)
 	}
 }

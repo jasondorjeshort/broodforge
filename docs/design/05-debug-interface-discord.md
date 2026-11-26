@@ -30,12 +30,11 @@ all are refused on a live instance.
 Observe. `session outbox`; `discord check --json`; `audit --kind action-refused`.
 Reproduce. `discord render --events tests/discord/golden/burst/events.jsonl --clock fake --expect
 'edits<=1/s'`; an inbound bug is one `discord inject` line.
-Isolation. Dry-run opens no connection; `check` is the only command besides `serve` that
-connects, and only to the guild it is told. Not exercisable without a guild the owner creates:
-the gateway's reconnect and rate-limit paths (N-25), slash-command registration, real button
+Isolation. Dry-run opens no connection; `check` is the only command besides `serve` that connects, and only to the guild it is told.
+`check` reads beside a bot without the sweep: it opens the credential store as a reader, so a write's temp file the bot is about to rename stays (ADR 0022, amended 2026-11-25).
+Not exercisable without a guild the owner creates: the gateway's reconnect and rate-limit paths (N-25), slash-command registration, real button
 rendering, private-channel creation (thread creation: later, the thread venue is not in the first version), the direct-message relay (Discord error `50007`)
-and what a human sees. There, `serve --discord live` on a scratch-shaped root is the test: the
-owner clicks, the agent reads `session tail` and `audit`.
+and what a human sees. There, `serve --discord live` on a scratch-shaped root is the test: the owner clicks, the agent reads `session tail` and `audit`.
 
 ## The dry-run renderer, outbox and inbound handlers (P11)
 

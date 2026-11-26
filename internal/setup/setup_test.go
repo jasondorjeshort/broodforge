@@ -285,6 +285,27 @@ func TestRerun(t *testing.T) {
 	}
 }
 
+// TestCheckLeavesStoreTemp: --check on a configured root with the scripted Discord reads the
+// stored bot token as a reader, so a write's temp file beside the store, which a serving bot may
+// be about to rename, survives it (ADR 0022, amended 2026-11-25).
+func TestCheckLeavesStoreTemp(t *testing.T) {
+	f := withFake(newFixture(t), fresh())
+	if out, c := f.run(tokA + "\n"); c != "" {
+		t.Fatalf("setup refused %s:\n%s", c, out)
+	}
+	pending := filepath.Join(f.root, "credentials", ".store-456.json")
+	if err := os.WriteFile(pending, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, c := f.run("", func(o *setup.Options) { o.Check = true })
+	if c != "" || !strings.Contains(out, "skip  token  ") || !strings.Contains(out, "ok  check  discord check  guild  3000  Test\n") {
+		t.Fatalf("--check refused %s:\n%s", c, out)
+	}
+	if _, err := os.Stat(pending); err != nil {
+		t.Errorf("--check removed the writer's temp file: %v", err)
+	}
+}
+
 // snapshot is config/ and the key file, as one string.
 func snapshot(t *testing.T, root string) string {
 	t.Helper()

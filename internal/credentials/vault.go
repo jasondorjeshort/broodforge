@@ -35,16 +35,43 @@ type vaultEntry struct {
 }
 
 // Vault is the encrypted store file. It is read by open-read-close on every call and written
-// by temp file and rename, by the bot only.
+// by temp file and rename, only by the process that holds the instance's control address,
+// `serve` or `setup` (ADR 0022, amended 2026-11-25).
 type Vault struct {
 	path string
 	aead cipher.AEAD
 	mu   sync.Mutex
 }
 
-// OpenVault opens the store file at path with the key in keyFile. A missing store file is an
-// empty store; a missing key file is key-missing.
+// OpenVault opens the store file at path with the key in keyFile, for the writer: the reader's
+// open (openReader) followed by the sweep of stale temp files. A missing store file is an empty
+// store; a missing key file is key-missing.
 func OpenVault(path, keyFile string) (*Vault, error) {
+	v, err := openReader(path, keyFile)
+	if err != nil {
+		return nil, err
+	}
+	// A crash between a write's temp file and its rename leaves the temp file, sealed values
+	// and all; the only writer is the process that holds the control address, `serve` or
+	// `setup` (and `scratch create` on a root nobody knows yet), which is the one that opens
+	// with this sweep, so at its open any is stale.
+	if stale, err := filepath.Glob(filepath.Join(filepath.Dir(path), tempPattern)); err == nil {
+		for _, f := range stale {
+			_ = os.Remove(f)
+		}
+	}
+	return v, nil
+}
+
+// OpenReader opens the store file at path with the key in keyFile for reading only, without the
+// writer's sweep: a standalone command beside a serving bot (`engine run --real`, `engine
+// record`) uses it for a value. The Vault it returns is never written.
+func OpenReader(path, keyFile string) (*Vault, error) { return openReader(path, keyFile) }
+
+// openReader is the open without the sweep of stale temp files: a reader may run while the
+// writer is between its temp file and its rename, and must never remove the file about to be
+// renamed (ADR 0022, amended 2026-11-25).
+func openReader(path, keyFile string) (*Vault, error) {
 	key, err := ReadKey(keyFile)
 	if err != nil {
 		return nil, err
@@ -56,13 +83,6 @@ func OpenVault(path, keyFile string) (*Vault, error) {
 	aead, err := cipher.NewGCM(block)
 	if err != nil {
 		return nil, err
-	}
-	// A crash between a write's temp file and its rename leaves the temp file, sealed values
-	// and all; the bot is the only writer, so at open any is stale.
-	if stale, err := filepath.Glob(filepath.Join(filepath.Dir(path), tempPattern)); err == nil {
-		for _, f := range stale {
-			_ = os.Remove(f)
-		}
 	}
 	return &Vault{path: path, aead: aead}, nil
 }

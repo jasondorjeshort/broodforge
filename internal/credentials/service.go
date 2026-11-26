@@ -384,6 +384,8 @@ func (s *Service) Secret(id string) ([]byte, error) {
 // BotToken is the Discord bot token's value, for the gateway and `discord check` only: the
 // record must be a bot-token credential that is not removed. It reads the store file with the
 // key, so the bot and a standalone command share it; q is the bot's store or a read-only one.
+// It opens the store file as a reader, without the writer's sweep of stale temp files, since
+// `discord check` and `setup --check` may run beside a serving bot mid-write.
 func BotToken(q store.Querier, root, keyFile, id string) ([]byte, error) {
 	r, err := Show(q, id)
 	if err != nil {
@@ -395,7 +397,7 @@ func BotToken(q store.Querier, root, keyFile, id string) ([]byte, error) {
 	if r.Kind != KindBotToken {
 		return nil, &Error{CodeBadKind, id + " is a " + r.Kind + " credential, want bot-token"}
 	}
-	v, err := OpenVault(StorePath(root), keyFile)
+	v, err := openReader(StorePath(root), keyFile)
 	if err != nil {
 		return nil, err
 	}
