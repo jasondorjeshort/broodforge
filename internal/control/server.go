@@ -141,9 +141,9 @@ func (s *Server) serveConn(c io.ReadWriteCloser) {
 			_ = write(errorLine(req.ID, NewError(CodeBadRequest, "no cmd")))
 			continue
 		}
-		h := s.reg.lookup(req.Cmd)
-		if h == nil {
-			_ = write(errorLine(req.ID, NewError(CodeUnknownCommand, req.Cmd)))
+		h, refused := s.reg.resolve(req.Cmd)
+		if refused != nil {
+			_ = write(errorLine(req.ID, refused))
 			continue
 		}
 		if len(req.Args) == 0 || string(req.Args) == "null" {

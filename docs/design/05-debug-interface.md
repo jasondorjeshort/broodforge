@@ -34,9 +34,9 @@ live|dry-run connected|disconnected` (dry-run is always connected), `sessions: <
 commits`, `backup: last good <age> ago|none` (age `45s`, `12m`, `3h`, `2d`), `engine: <path>
 <version>` (`-` when unset); `--json` nests the same under those keys and adds `projects`, one `{"id","canonical":{"branch","commit",
 "fetched","ahead","error"}}` per project from the last fetch at a session start (`05-debug-interface-git.md`, P30); the outcome token is the
-config value; a `setup` holding the address answers `config: setup` instead (its lines: `05-debug-interface-setup.md`). `broodforge stop [--timeout 30]` is 03's shutdown: every running turn interrupted,
+config value; a `setup` holding the address answers `config: setup` instead (its lines: `05-debug-interface-setup.md`); a bot still starting answers `starting`, which `--wait` waits through and which is otherwise `error: starting: the bot at <socket> is still starting`, exit 1 (`--expect starting` matches). `broodforge stop [--timeout 30]` is 03's shutdown: every running turn interrupted,
 every open session marked interrupted, `stopped  <sessions marked>`, then the bot exits 0; past
-the timeout `error: stop-timeout: open sessions: <ids>` and the bot exits 1. A session waiting for an
+the timeout `error: stop-timeout: open sessions: <ids>` and the bot exits 1; a bot still starting refuses it `starting` (the start is not cut short). A session waiting for an
 answer is open too, and its prompt and idle timers stop with the bot. `broodforge
 reconcile [--report-only]` runs ADR 0021's reconciliation on demand; `--report-only` works on the
 file without the bot, writes nothing and prints `<kind>  <subject>  <session>  <detail>` per

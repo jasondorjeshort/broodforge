@@ -39,6 +39,9 @@ const (
 	CodeConnectFailed  = "connect-failed"
 	CodeStartControl   = "start-control"
 	CodeBadArgs        = "bad-args"
+	// CodeStarting answers a command that has no handler yet while the registry is starting
+	// (Registry.Starting): a bot that holds its address but has not registered its handlers.
+	CodeStarting = "starting"
 )
 
 var codeRE = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)

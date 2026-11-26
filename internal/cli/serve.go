@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -36,7 +37,8 @@ import (
 // serveCmd is `broodforge serve [--discord live|dry-run]` (05-debug-interface.md, Bot
 // lifecycle): the bot in the foreground through 03's startup steps 1 to 8, then the control
 // socket until `stop`, SIGTERM or Ctrl-C. A failed step is `error: start-<step>: <reason>`,
-// exit 1. It prints `serving  <socket>` once the socket answers. Only dry-run is built: the
+// exit 1. The socket answers `starting` from the probe on; it prints `serving  <socket>` once
+// the handlers are registered. Only dry-run is built: the
 // gateway (steps 9 and 10) is P12's, so live is refused at the start.
 var serveCmd = Command{
 	Name:  "serve",
@@ -84,8 +86,11 @@ type bot struct {
 	gateway    *discord.Gateway // nil on a dry run
 	wt         *WorktreeService
 	srv        *control.Server
+	reg        *control.Registry // starting until openDiscord registers the handlers
+	served     chan error        // srv.Serve's return, served from right after the probe
 	addr       string
-	stopReq    chan stopRequest
+	stopReq    chan stopRequest // one slot: a stop may wait there before the main loop's select
+	stopping   atomic.Bool      // set by the first stop or signal; a later stop is shutting-down
 	engineName string
 }
 
@@ -122,8 +127,7 @@ func runServe(_ context.Context, env *Env) error {
 	if err != nil {
 		return err
 	}
-	served := make(chan error, 1)
-	go func() { served <- b.srv.Serve() }()
+	served := b.served
 	// The socket prints as the not-running error names it, unescaped.
 	if env.JSON {
 		line, err := json.Marshal(map[string]string{"result": "serving", "socket": b.addr})
@@ -147,6 +151,13 @@ func runServe(_ context.Context, env *Env) error {
 	case r := <-b.stopReq:
 		req, timeout = &r, r.timeout
 	case <-sigs:
+		// A stop that took the slot as the signal came is answered by this shutdown.
+		b.stopping.Store(true)
+		select {
+		case r := <-b.stopReq:
+			req = &r
+		default:
+		}
 	case err := <-served:
 		b.close()
 		return err
@@ -199,7 +210,7 @@ func startBot(env *Env) (*bot, error) {
 	if st, err := os.Stat(root); err != nil || !st.IsDir() {
 		return nil, control.NewError(stepRoot, root+" is not a directory")
 	}
-	b := &bot{root: root, stopReq: make(chan stopRequest)}
+	b := &bot{root: root, stopReq: make(chan stopRequest, 1)}
 
 	// (2) config/, or the last-good copy (ADR 0021); credential ids are checked at step 3.
 	c, loadErr := config.Load(root, config.AnyCredential)
@@ -244,6 +255,26 @@ func startBot(env *Env) (*bot, error) {
 		return nil, err
 	}
 	b.addr = addr
+	// The address is held from here, before the first write (the key file, the store, the
+	// migrations, the reconciliation), so a second bot or a setup that probes after this one is
+	// refused before it writes anything (ADR 0027, amendment of 2026-11-25, (f)). Until
+	// openDiscord registers the handlers every command but control.echo is answered starting.
+	b.reg = control.NewRegistry()
+	b.reg.Starting("the bot at " + addr + " is still starting")
+	if b.srv, err = control.Listen(addr, b.reg); err != nil {
+		return nil, stepError(stepControl, err)
+	}
+	b.served = make(chan error, 1)
+	go func() { b.served <- b.srv.Serve() }()
+	started := false
+	defer func() {
+		// Every later failure closes the server and waits for its Serve (Close is idempotent,
+		// so a failure that ran b.close first is the same).
+		if !started {
+			_ = b.srv.Close()
+			<-b.served
+		}
+	}()
 
 	// (3) The key file and the credential store.
 	keyPath, err := credentials.KeyPath(root, c.Instance.InstanceName, c.Instance.Credentials.KeyFile, os.LookupEnv)
@@ -373,41 +404,48 @@ func startBot(env *Env) (*bot, error) {
 	}
 	fmt.Fprintln(env.Stderr, "held  "+heldLine)
 
-	// (8) The control socket.
-	reg := control.NewRegistry()
-	b.register(reg)
-	if b.srv, err = control.Listen(b.addr, reg); err != nil {
-		b.adapter.Close()
-		return fail(stepControl, err)
-	}
+	// (9) and (10), then (8): the control socket has been served since the probe; its handlers
+	// are registered by openDiscord once the gateway is open and the coalescer runs, so a
+	// client is answered starting meanwhile and no command reaches a half-started bot.
 	var open func(context.Context) error
 	if b.gateway != nil {
 		open = b.gateway.Open
+	} else if testOpen != nil {
+		open = testOpen
 	}
-	if err := openDiscord(open, b.adapter.Run); err != nil {
+	if err := openDiscord(open, b.adapter.Run, func() {
+		b.register(b.reg)
+		b.reg.Ready()
+	}); err != nil {
 		b.close()
 		return nil, stepError(stepDiscord, err)
 	}
+	started = true
 	return b, nil
 }
 
-// openDiscord is startup steps 9 and 10 and the coalescer's start, in ADR 0026's order: a dry
-// run (open nil) starts the coalescer at once; a live instance opens the gateway first (the
-// commands, the sweep binding the venues of earlier runs, the connection, the start-up report)
-// and starts the coalescer only after, so a held session's notice is never sent to a venue the
-// gateway does not know yet. A failed open starts nothing.
-func openDiscord(open func(context.Context) error, run func()) error {
-	if open == nil {
-		run()
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	err := open(ctx)
-	cancel()
-	if err != nil {
-		return err
+// testOpen, set only by a test before it starts a bot, stands in for a dry run's gateway open,
+// so the test can hold the start at step 9 (serve_order_test.go).
+var testOpen func(context.Context) error
+
+// openDiscord is startup steps 9 and 10 and the coalescer's start, in ADR 0026's order, then
+// the control handlers' registration (step 8): a dry run (open nil) starts the coalescer at
+// once; a live instance opens the gateway first (the commands, the sweep binding the venues of
+// earlier runs, the connection, the start-up report) and starts the coalescer only after, so a
+// held session's notice is never sent to a venue the gateway does not know yet. The handlers
+// come last, so no command reaches the bot before it is up. A failed open starts and registers
+// nothing.
+func openDiscord(open func(context.Context) error, run, register func()) error {
+	if open != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		err := open(ctx)
+		cancel()
+		if err != nil {
+			return err
+		}
 	}
 	run()
+	register()
 	return nil
 }
 
@@ -659,12 +697,13 @@ func (b *bot) stop(ctx context.Context, call *control.Call) (json.RawMessage, er
 	if a.Timeout > 0 {
 		timeout = time.Duration(a.Timeout) * time.Second
 	}
-	req := stopRequest{timeout: timeout, outcome: make(chan stopOutcome, 1), responded: make(chan struct{})}
-	select {
-	case b.stopReq <- req:
-	default:
+	if !b.stopping.CompareAndSwap(false, true) {
 		return nil, control.NewError(session.CodeShuttingDown, "the bot is stopping already")
 	}
+	// The first stop alone gets here, so the slot is free: it waits there until the main loop
+	// reaches its select, however soon after the handlers' registration it was served.
+	req := stopRequest{timeout: timeout, outcome: make(chan stopOutcome, 1), responded: make(chan struct{})}
+	b.stopReq <- req
 	call.AfterResponse(func() { close(req.responded) })
 	var out stopOutcome
 	select {

@@ -8,6 +8,8 @@ import (
 	"io"
 	"strconv"
 	"strings"
+
+	"github.com/jasondorjeshort/broodforge/internal/control"
 )
 
 // Class is how a command reaches the instance (05-cli-conventions.md, Surface).
@@ -78,6 +80,9 @@ type Env struct {
 	Stderr io.Writer
 	Out    *Printer
 	values map[string]*flagValue
+	// prior is the bot's answer that sent a read command to its local form (execute):
+	// not-running, unknown-command or starting.
+	prior *control.Error
 }
 
 type flagValue struct {

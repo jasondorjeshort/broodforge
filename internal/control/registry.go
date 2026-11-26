@@ -68,9 +68,29 @@ func (c *Call) finish() {
 }
 
 // Registry maps "<group>.<command>" to its handler. Every registry holds the built-in
-// control.echo; a service adds its commands with Handle before the server starts.
+// control.echo; a service adds its commands with Handle, before the server starts or while it
+// serves: `serve` listens right after its probe in the starting state (Starting) and registers
+// its handlers once it is up, then calls Ready.
 type Registry struct {
+	mu       sync.RWMutex
 	handlers map[string]Handler
+	starting bool
+	message  string // the starting answer's message
+}
+
+// Starting puts the registry in the starting state: a command with no handler is answered
+// with code starting and message, not unknown-command, until Ready.
+func (r *Registry) Starting(message string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.starting, r.message = true, OneLine(message)
+}
+
+// Ready ends the starting state: a command with no handler is unknown-command again.
+func (r *Registry) Ready() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.starting, r.message = false, ""
 }
 
 // NewRegistry returns a registry holding the built-in commands.
@@ -86,6 +106,8 @@ func (r *Registry) Handle(cmd string, h Handler) {
 	if cmd == "" || h == nil {
 		panic("control: Handle with an empty command or a nil handler")
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if _, dup := r.handlers[cmd]; dup {
 		panic("control: command registered twice: " + cmd)
 	}
@@ -94,6 +116,8 @@ func (r *Registry) Handle(cmd string, h Handler) {
 
 // Commands lists the registered command names, sorted.
 func (r *Registry) Commands() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	names := make([]string, 0, len(r.handlers))
 	for n := range r.handlers {
 		names = append(names, n)
@@ -102,4 +126,16 @@ func (r *Registry) Commands() []string {
 	return names
 }
 
-func (r *Registry) lookup(cmd string) Handler { return r.handlers[cmd] }
+// resolve is the dispatch's question: cmd's handler, or the error that answers it instead,
+// starting while the registry starts and unknown-command after.
+func (r *Registry) resolve(cmd string) (Handler, *Error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if h := r.handlers[cmd]; h != nil {
+		return h, nil
+	}
+	if r.starting {
+		return nil, NewError(CodeStarting, r.message)
+	}
+	return nil, NewError(CodeUnknownCommand, cmd)
+}

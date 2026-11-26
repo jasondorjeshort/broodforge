@@ -164,6 +164,15 @@ func localError(err error) error {
 	return err
 }
 
+// needsBot is the refusal of a local form that needs the bot (reconcile without --report-only,
+// audit --follow): the bot's starting answer while it starts, else not-running.
+func needsBot(env *Env) error {
+	if env.prior != nil && env.prior.Code == control.CodeStarting {
+		return env.prior
+	}
+	return notRunning(env)
+}
+
 // notRunning is the write refusal for a command whose form needs the bot.
 func notRunning(env *Env) error {
 	addr, err := socketAddress(env.Root)

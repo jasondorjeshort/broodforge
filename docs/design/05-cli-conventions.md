@@ -18,7 +18,11 @@ when nothing answers under `config/`'s name, it dials the last-good copy's too, 
 still reached (05, Configuration),
 `error: no-config` or `error: bad-config` naming the first file without it). No socket: a
 `(file)` command and every read command open `data/store.sqlite` read-only (ADR 0021); a write
-command exits 1 with `error: not-running: no bot at <socket>`.
+command exits 1 with `error: not-running: no bot at <socket>`. A starting bot holds its socket from
+its probe on and answers every command but `control echo` with `starting` until its handlers are
+registered (03, Startup): a read command with a local form falls back to the store file as with no
+socket, `status` waits through it (`--wait`) and else exits 1 with it, and a write command, `stop`
+among them, exits 1 with `error: starting: the bot at <socket> is still starting`.
 
 Wire format, both directions one JSON object per line, UTF-8, newline-terminated. Request:
 `{"id":<n>,"cmd":"<group>.<command>","args":{...}}`. Final response: `{"id":<n>,"ok":true,
@@ -28,7 +32,7 @@ line>"}}`. A streaming command (`tail`, `audit --follow`, `send --tail`) sends a
 as prefix; `args` are the flags, dashes removed, camel-cased, every declared flag sent with its
 value or default. A connection may carry several ids at once; its end cancels its calls. The
 server's own codes: `bad-request` (with id 0 when the line is not JSON), `unknown-command`,
-`internal`; the client's: `not-running` (nothing listens), `connect-failed` (something does but
+`starting` (a command with no handler yet, while the bot starts), `internal`; the client's: `not-running` (nothing listens), `connect-failed` (something does but
 the connection is refused: access denied, every pipe instance busy for 2 s), `connection-lost`.
 The socket authenticates nothing (ADR 0022 states the Windows gap); 05 adds no TCP and no HTTP.
 

@@ -33,7 +33,7 @@ var reconcileColumns = []string{"kind", "subject", "session", "detail"}
 
 func runReconcile(_ context.Context, env *Env) error {
 	if !env.Bool("report-only") {
-		return notRunning(env)
+		return needsBot(env)
 	}
 	r, err := openStore(env)
 	if err != nil {

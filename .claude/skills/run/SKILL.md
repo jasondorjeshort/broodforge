@@ -26,7 +26,9 @@ bin/broodforge.exe status
 
 Exit 1 with `error: no-config: ...` (no root yet) or `error: not-running: ...` is the normal start.
 A bot that answers before you started one is another agent's or the owner's: do not `stop` it;
-report `a bot already answers on the dev root` and stop here. Never stop a bot by PID or process
+report `a bot already answers on the dev root` and stop here. Exit 1 with `error: starting: ...` is
+such a bot too, one still starting (it holds its address from its first step and answers `starting`
+until it is up), never a free root. Never stop a bot by PID or process
 name (`docs/hatchery/reference/claude-code-on-windows.md`); a `stop` is only ever of the bot this
 run started.
 
@@ -159,7 +161,8 @@ bin/broodforge.exe status
 one that committed pushes `broodforge/dev/<id>` into the main checkout as a local branch (the
 root's handoff is `push`), which your report names. `stop` prints `stopped  <n>` (the sessions it
 interrupted); the `status` after it prints `error: not-running: ...`, exit 1, which is the wanted
-outcome (a bot still answering a few seconds later is a bug to report). In step 2 the harness then
+outcome (a bot still answering a few seconds later, `error: starting: ...` included, is a bug to
+report). In step 2 the harness then
 reports your background `serve` exited 0.
 
 End your sessions first: an open session at `stop` is held as `interrupted` at the next start

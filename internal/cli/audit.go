@@ -65,7 +65,7 @@ func runAudit(_ context.Context, env *Env) error {
 		}
 	}
 	if env.Bool("follow") {
-		return notRunning(env)
+		return needsBot(env)
 	}
 	r, err := openStore(env)
 	if err != nil {

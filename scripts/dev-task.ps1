@@ -159,12 +159,16 @@ function Get-Task {
 }
 
 # What answers on the instance's pipe: 'none', 'setup' (a `setup` run holds it: `status` prints
-# `config: setup`) or 'bot'. A missing binary reads 'none', so the run loop counts it as a
-# failed start instead of ending.
+# `config: setup`) or 'bot'. A bot still starting holds its pipe and answers `status` with exit 1
+# and `error: starting: ...`: that is a bot, never 'none', so nothing starts a second beside it.
+# A missing binary reads 'none', so the run loop counts it as a failed start instead of ending.
 function Get-PipeState {
     if (-not (Test-Path -LiteralPath $Exe)) { return 'none' }
     $r = Invoke-Native $Exe @('status')
-    if ($r.Code -ne 0) { return 'none' }
+    if ($r.Code -ne 0) {
+        if ($r.Err -match '(?m)^error: starting: ') { return 'bot' }
+        return 'none'
+    }
     if ($r.Out -match '(?m)^config: setup\s*$') { return 'setup' }
     return 'bot'
 }

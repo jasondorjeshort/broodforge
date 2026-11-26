@@ -296,6 +296,77 @@ func TestRegistry(t *testing.T) {
 	r.Handle("a.b", func(context.Context, *control.Call) (json.RawMessage, error) { return nil, nil })
 }
 
+// TestStarting: a starting registry answers a command it has no handler for with starting and
+// its message, control.echo as ever; Handle runs while clients call (under -race); after Ready
+// an unregistered command is unknown-command again.
+func TestStarting(t *testing.T) {
+	_, _, addr := controltest.Root(t)
+	reg := control.NewRegistry()
+	reg.Starting("the bot at " + addr + " is still\nstarting")
+	srv, err := control.Listen(addr, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve() }()
+	defer func() {
+		_ = srv.Close()
+		if err := <-served; err != nil {
+			t.Error(err)
+		}
+	}()
+	ctx := timeout(t)
+	if _, err := control.Do(ctx, addr, control.CmdEcho, nil, nil); err != nil {
+		t.Fatalf("echo while starting: %v", err)
+	}
+	_, err = control.Do(ctx, addr, "status", nil, nil)
+	if ce := wantCode(t, err, control.CodeStarting); ce.Message != "the bot at "+addr+" is still starting" {
+		t.Errorf("message = %q", ce.Message)
+	}
+
+	// Clients call while the handlers are registered.
+	var wg sync.WaitGroup
+	stopCalls := make(chan struct{})
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stopCalls:
+					return
+				default:
+				}
+				_, err := control.Do(ctx, addr, "a.b", nil, nil)
+				var ce *control.Error
+				if err != nil && (!errors.As(err, &ce) || ce.Code != control.CodeStarting) {
+					t.Errorf("a.b while registering: %v", err)
+					return
+				}
+			}
+		}()
+	}
+	noop := func(context.Context, *control.Call) (json.RawMessage, error) { return json.RawMessage(`"ok"`), nil }
+	for _, cmd := range []string{"x.1", "x.2", "x.3", "a.b", "status"} {
+		reg.Handle(cmd, noop)
+		time.Sleep(5 * time.Millisecond)
+	}
+	reg.Ready()
+	close(stopCalls)
+	wg.Wait()
+
+	if got, err := control.Do(ctx, addr, "status", nil, nil); err != nil || string(got) != `"ok"` {
+		t.Errorf("status once registered: %s %v", got, err)
+	}
+	_, err = control.Do(ctx, addr, "nope.nope", nil, nil)
+	if ce := wantCode(t, err, control.CodeUnknownCommand); ce.Message != "nope.nope" {
+		t.Errorf("after Ready: message = %q", ce.Message)
+	}
+	if got := strings.Join(reg.Commands(), ","); got != "a.b,control.echo,status,x.1,x.2,x.3" {
+		t.Errorf("Commands = %s", got)
+	}
+}
+
 func TestLineKind(t *testing.T) {
 	cases := map[string]control.LineKind{
 		`{"id":1,"event":{}}`:                                    control.LineEvent,

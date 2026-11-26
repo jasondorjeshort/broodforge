@@ -3,11 +3,32 @@
 package setup
 
 import (
+	"context"
 	"errors"
 	"testing"
 
 	"github.com/jasondorjeshort/broodforge/internal/control"
+	"github.com/jasondorjeshort/broodforge/internal/control/controltest"
 )
+
+// TestProbeReadsStartingAsRunning: a bot that holds its address while it starts answers status
+// with starting; the probe reads it as running, never as nothing there.
+func TestProbeReadsStartingAsRunning(t *testing.T) {
+	_, _, addr := controltest.Root(t)
+	reg := control.NewRegistry()
+	reg.Starting("the bot at " + addr + " is still starting")
+	srv, err := control.Listen(addr, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = srv.Serve() }()
+	defer srv.Close()
+	err = probe(context.Background(), addr)
+	var ce *control.Error
+	if !errors.As(err, &ce) || ce.Code != CodeRunning || ce.Message != runningText(addr) {
+		t.Errorf("probe: %v", err)
+	}
+}
 
 // TestListenError: a bind that fails with nothing listening says why, never `running`.
 func TestListenError(t *testing.T) {

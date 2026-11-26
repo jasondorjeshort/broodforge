@@ -4,11 +4,16 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jasondorjeshort/broodforge/internal/control"
 	"github.com/jasondorjeshort/broodforge/internal/control/controltest"
 )
 
@@ -90,6 +95,72 @@ func TestExpect(t *testing.T) {
 		`{"code":"busy","message":"echo was asked to fail"}`+"\n")
 	check(t, append(r, "--fail", "Bad:Code"), ExitFailure, "",
 		"error: bad-args: fail must be one kebab-case code, got \"Bad:Code\"\n")
+}
+
+// TestReadFallsBackWhileStarting: against a registry in the starting state, a read with a local
+// form answers from the store file, status exits 1 starting and status --wait returns ok once
+// the handlers are registered and Ready is called; stop, a write, is refused starting.
+func TestReadFallsBackWhileStarting(t *testing.T) {
+	root, addr := inProcessScratch(t)
+	reg := control.NewRegistry()
+	reg.Starting("the bot at " + addr + " is still starting")
+	srv, err := control.Listen(addr, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve() }()
+	defer func() {
+		_ = srv.Close()
+		if err := <-served; err != nil {
+			t.Error(err)
+		}
+	}()
+	starting := "error: starting: the bot at " + addr + " is still starting\n"
+	check(t, []string{"--root", root, "session", "list"}, ExitOK, "", "")
+	check(t, []string{"--root", root, "credential", "list"}, ExitOK, "cred-scratch  api-key  -  scratch  usable  -\n", "")
+	check(t, []string{"--root", root, "status"}, ExitFailure, "", starting)
+	check(t, []string{"--root", root, "stop"}, ExitFailure, "", starting)
+
+	waited := make(chan [3]string, 1)
+	go func() {
+		var stdout, stderr bytes.Buffer
+		code := Run([]string{"--root", root, "status", "--wait", "20"}, strings.NewReader(""), &stdout, &stderr)
+		waited <- [3]string{strconv.Itoa(code), stdout.String(), stderr.String()}
+	}()
+	time.Sleep(3 * statusPoll)
+	reg.Handle("status", func(context.Context, *control.Call) (json.RawMessage, error) {
+		return json.RawMessage(`{"config":"ok","discord":{"mode":"dry-run","connected":true}}`), nil
+	})
+	reg.Ready()
+	select {
+	case got := <-waited:
+		if got[0] != "0" || !strings.HasPrefix(got[1], "config: ok\ndiscord: dry-run connected\n") || got[2] != "" {
+			t.Errorf("status --wait: %q", got)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("status --wait did not return")
+	}
+	// Ready: an unregistered write is unknown-command again.
+	check(t, []string{"--root", root, "stop"}, ExitFailure, "", "error: unknown-command: stop\n")
+}
+
+// TestStartingIsNotNotRunning: a read whose local form needs the bot (reconcile without
+// --report-only, audit --follow) says starting while a bot starts, never not-running.
+func TestStartingIsNotNotRunning(t *testing.T) {
+	root, addr := inProcessScratch(t)
+	reg := control.NewRegistry()
+	reg.Starting("the bot at " + addr + " is still starting")
+	srv, err := control.Listen(addr, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve() }()
+	defer func() { _ = srv.Close(); <-served }()
+	starting := "error: starting: the bot at " + addr + " is still starting\n"
+	check(t, []string{"--root", root, "reconcile"}, ExitFailure, "", starting)
+	check(t, []string{"--root", root, "audit", "--follow"}, ExitFailure, "", starting)
 }
 
 func TestNotRunningAndConfigErrors(t *testing.T) {

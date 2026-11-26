@@ -239,10 +239,12 @@ review fact pinned at the reviewer call's `defer`), its lock and its refusal cod
 Startup, in order; a failure at any step is a refusal naming the step, exit 1: (1) the instance root from the flag or environment
 variable (ADR 0021); (2) `config/` or last-good (ADR 0021), parsed and validated except for credential ids, then a probe of step 8's
 address: anything but nothing listening refuses `start-control` before any write, so a second bot never reconciles the first's
-sessions; (3) the key file the config names or `BROODFORGE_KEY_FILE`, the credential store, then the config's credential ids against it
+sessions, and the bot then listens there, answering every command but `control echo` with `starting` until step 8 (ADR 0027,
+amendment of 2026-11-25, (f)); (3) the key file the config names or `BROODFORGE_KEY_FILE`, the credential store, then the config's credential ids against it
 (ADR 0022); (4) `data/store.sqlite` and migrations; (5) the engine binary and version; (6) `spawn preflight`; (7) reconciliation (ADR 0021),
-then every interrupted session held in memory so `end` reaches it (ADR 0026); (8) the control socket; (9) the Discord gateway; (10) the
-interrupted notice in each interrupted session's venue, the start-up report to the notice channel if set.
+then every interrupted session held in memory so `end` reaches it (ADR 0026); (9) the Discord gateway; (10) the
+interrupted notice in each interrupted session's venue, the start-up report to the notice channel if set; (8) after 9 and 10 and the
+coalescer's start, the control handlers' registration, which ends `starting`.
 
 Signals and leftovers. The spawn backend starts every engine (the `sudo` child on Linux) detached in its own process group, so a
 terminal's Ctrl-C reaches the bot alone and the bot interrupts each turn through the backend; `KillMode=mixed` makes `systemctl stop`

@@ -46,17 +46,25 @@ func init() {
 // statusPoll is how often status --wait asks again.
 const statusPoll = 200 * time.Millisecond
 
-// runStatusWait runs when the first ask found no bot: it asks again until --wait runs out.
+// runStatusWait runs when the first ask found no bot, or one still starting: it asks again
+// until --wait runs out, then returns the starting error when that was the last answer, else
+// not-running, so `status` alone exits 1 with starting and `--expect starting` matches.
 func runStatusWait(ctx context.Context, env *Env) error {
 	deadline := time.Now().Add(time.Duration(env.Int("wait")) * time.Second)
+	last := env.prior
 	for {
 		if !time.Now().Before(deadline) {
+			if last != nil && last.Code == control.CodeStarting {
+				return last
+			}
 			return notRunning(env)
 		}
 		time.Sleep(statusPoll)
 		err := socketCall(ctx, &statusCmd, env)
 		var ce *control.Error
-		if errors.As(err, &ce) && (ce.Code == control.CodeNotRunning || ce.Code == control.CodeConnectFailed) {
+		if errors.As(err, &ce) && (ce.Code == control.CodeNotRunning || ce.Code == control.CodeConnectFailed ||
+			ce.Code == control.CodeStarting) {
+			last = ce
 			continue
 		}
 		return err
