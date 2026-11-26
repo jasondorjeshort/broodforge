@@ -189,7 +189,7 @@ func TestSteps(t *testing.T) {
 	for _, s := range discordSteps {
 		want = append(want, "skip "+s)
 	}
-	want = append(want, "skip git-credential", "ok project", "ok defaults", "ok check", "ok check", "ok next")
+	want = append(want, "skip git-credential", "ok project", "ok defaults", "ok check", "ok check", "ok check", "ok next")
 	if got := results(out); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("lines:\n%s\nwant %v", out, want)
 	}
@@ -754,7 +754,7 @@ func TestDryRun(t *testing.T) {
 		t.Fatalf("setup --discord dry-run refused %s:\n%s", c, out)
 	}
 	want := []string{"ok root", "ok config", "ok key", "ok engine", "skip token", "skip application", "skip guild",
-		"ok channels", "ok role", "skip git-credential", "ok project", "ok defaults", "ok check", "ok check", "ok next"}
+		"ok channels", "ok role", "skip git-credential", "ok project", "ok defaults", "ok check", "ok check", "ok check", "ok next"}
 	if got := results(out); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("lines:\n%s\nwant %v", out, want)
 	}
@@ -932,4 +932,144 @@ func TestPlaceholders(t *testing.T) {
 			t.Errorf("live rerun printed %q:\n%s", r, out)
 		}
 	}
+}
+
+// isolateGit keeps this computer's git configuration and credential helpers out of the test:
+// HOME and an empty global file of the test's own, no system file, no inherited ssh client.
+func isolateGit(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	global := filepath.Join(dir, "gitconfig")
+	if err := os.WriteFile(global, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", dir)
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for _, name := range []string{"GIT_SSH_COMMAND", "GIT_SSH"} {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// sq is s single-quoted for a POSIX shell.
+func sq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// sshAddr is the ssh address the stand-in serves; nothing resolves its host.
+const sshAddr = "git@example.invalid:demo.git"
+
+// sshStandIn makes GIT_SSH_COMMAND a program named ssh that appends its arguments and the git
+// credential it was handed to <dir>/args, serves git's upload-pack from remote and, when push,
+// its receive-pack too; without push a push is refused with `ERROR: write access denied`.
+// Rewritten by a later call, it changes what the remote allows.
+func sshStandIn(t *testing.T, dir, remote string, push bool) (argsFile string) {
+	t.Helper()
+	program := filepath.ToSlash(filepath.Join(dir, "ssh"))
+	argsFile = filepath.ToSlash(filepath.Join(dir, "args"))
+	receive := "echo 'ERROR: write access denied' >&2; exit 1"
+	if push {
+		receive = "exec git receive-pack " + sq(remote)
+	}
+	script := "#!/bin/sh\n" +
+		"printf '%s token=%s\\n' \"$*\" \"${BROODFORGE_GIT_CREDENTIAL:-none}\" >> " + sq(argsFile) + "\n" +
+		"for last; do :; done\n" +
+		"case \"$last\" in\n" +
+		"git-upload-pack*) exec git upload-pack " + sq(remote) + " ;;\n" +
+		"git-receive-pack*) " + receive + " ;;\n" +
+		"esac\nexit 1\n"
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_SSH_COMMAND", sq(program))
+	return argsFile
+}
+
+// TestPushCheckRefusedProject: the clone over ssh succeeds but the remote refuses the push, so
+// the project step prints its fix and ends refused-project; the next run meets it again at the
+// present clone; once the remote allows the push, the stored token reaches it, `project` is skip
+// and check prints `push  demo  ok`, under --check too. Every ssh call ran in batch mode.
+func TestPushCheckRefusedProject(t *testing.T) {
+	isolateGit(t)
+	f := newFixture(t)
+	bare := f.repo
+	f.repo = sshAddr
+	bin := t.TempDir()
+	args := sshStandIn(t, bin, bare, false)
+
+	const want = "fix  project  the bot cannot push to " + sshAddr + ": ERROR: write access denied\n"
+	out, c := f.run("")
+	if c != "refused-project" || !strings.Contains(out, want) {
+		t.Fatalf("code %q, want refused-project and %q:\n%s", c, want, out)
+	}
+	if _, err := os.Stat(filepath.Join(f.root, "projects", "demo", "README")); err != nil {
+		t.Errorf("the clone is not kept for the next run: %v", err)
+	}
+	if out, c := f.run(""); c != "refused-project" || !strings.Contains(out, want) {
+		t.Fatalf("rerun on the present clone: code %q:\n%s", c, out)
+	}
+
+	sshStandIn(t, bin, bare, true)
+	if out, c := f.run("ghp_example\n", func(o *setup.Options) { o.Step = "git-credential" }); c != "" {
+		t.Fatalf("setup git-credential refused %s:\n%s", c, out)
+	}
+	if err := os.Remove(args); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []bool{false, true} {
+		out, c := f.run("", func(o *setup.Options) { o.Check = check })
+		if c != "" || !strings.Contains(out, "skip  project  ") || !strings.Contains(out, "ok  check  push  demo  ok\n") {
+			t.Fatalf("--check %v: code %q:\n%s", check, c, out)
+		}
+	}
+	b, err := os.ReadFile(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	// The run: the project step's push check and the check step's; --check: the check step's.
+	if len(lines) != 3 {
+		t.Errorf("ssh calls %q, want three push checks", lines)
+	}
+	for _, l := range lines {
+		if !strings.Contains(l, "-o BatchMode=yes -o StrictHostKeyChecking=yes -o UpdateHostKeys=no") ||
+			!strings.Contains(l, "git-receive-pack") || !strings.HasSuffix(l, " token=ghp_example") {
+			t.Errorf("ssh call %q: want batch mode, a push and the stored token", l)
+		}
+	}
+	if strings.Contains(out, "ghp_example") {
+		t.Errorf("a line printed the token:\n%s", out)
+	}
+}
+
+// TestPushCheckGoneBeforeCheck: a remote that goes away after setup fails check's push line, and
+// --check ends check-failed naming check, the project step still skip.
+func TestPushCheckGoneBeforeCheck(t *testing.T) {
+	isolateGit(t)
+	f := newFixture(t)
+	if out, c := f.run(""); c != "" || !strings.Contains(out, "ok  check  push  demo  ok\n") {
+		t.Fatalf("setup refused %s:\n%s", c, out)
+	}
+	if err := os.RemoveAll(f.repo); err != nil {
+		t.Fatal(err)
+	}
+	var out syncBuffer
+	err := setup.Run(context.Background(), f.opts(func(o *setup.Options) { o.Check = true }), f.env(strings.NewReader(""), &out))
+	if code(err) != "check-failed" || !strings.Contains(err.Error(), "check-failed: check") {
+		t.Fatalf("code %v:\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "skip  project  ") || !lineWithPrefix(out.String(), "fix  check  push  demo  ") {
+		t.Errorf("no failing push line:\n%s", out.String())
+	}
+}
+
+// lineWithPrefix reports whether a line of out starts with prefix and has more after it.
+func lineWithPrefix(out, prefix string) bool {
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, prefix) && len(l) > len(prefix) {
+			return true
+		}
+	}
+	return false
 }

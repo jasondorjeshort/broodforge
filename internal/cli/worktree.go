@@ -417,8 +417,9 @@ func (s *WorktreeService) runHandoff(ctx context.Context, id string, dryRun, com
 }
 
 // handoffFor is the git.Handoff of a loaded session as `worktree handoff`, the end and a land
-// run it: the project's handoff and handoffFallback, the push scan's lists, the credential, and
-// the pull request a land already opened (openedRequest).
+// run it: the project's handoff and handoffFallback, the push scan's lists, the credential, the
+// pull request a land already opened (openedRequest), and a push's ssh warning (git.SSHWarning)
+// as one `warning:` line on the bot's stderr.
 func (s *WorktreeService) handoffFor(sess loadedSession, id, actor string) (*git.Handoff, error) {
 	p, err := s.scanPrivacy(sess, id)
 	if err != nil {
@@ -431,7 +432,8 @@ func (s *WorktreeService) handoffFor(sess loadedSession, id, actor string) (*git
 	return &git.Handoff{Backend: s.Backend, Session: sess.git, Mode: sess.project.HandoffOrDefault(),
 		Fallback: sess.project.HandoffFallbackOrDefault(), Opened: opened,
 		Attribution: sess.attr, Privacy: p, CredentialID: sess.project.Repo.GitCredentialID, Secret: s.Secret,
-		Forge: s.Forge, API: s.API, Title: sess.title, Record: s.record, Actor: actor}, nil
+		Forge: s.Forge, API: s.API, Title: sess.title, Record: s.record, Actor: actor,
+		Warn: func(line string) { fmt.Fprintln(os.Stderr, "warning: "+line) }}, nil
 }
 
 // hostGate is a main land's gate from the host (`worktree handoff`): the role unchecked, the

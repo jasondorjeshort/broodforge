@@ -86,7 +86,31 @@ every import path, else each commit naming the project shows a `name` row;
 with `GIT_ASKPASS` and, when the project names `repo.gitCredentialId`, the value in
 `BROODFORGE_GIT_CREDENTIAL` on that one process. The helper answers a `Username` prompt with
 `x-access-token` and a `Password` prompt with that value; any other prompt, or none set, prints
-`error: no-git-credential: ...` and exits 1, so git reads no answer and the push fails. The hook
+`error: no-git-credential: ...` and exits 1, so git reads no answer and the push fails.
+The push, the fetch and the clone can ask nothing (ADR 0027, Amendments 2026-11-25 (h); P43): the
+handoff's push, the land's push, the canonical's fetch, setup's clone (`CloneCanonical`) and setup's
+push check (`git.PushCheck`) all run in `git.NoPromptEnv`'s environment, since the bot runs detached
+where a question would hang. Beside the cleared helpers, the askpass and git's terminal prompt off,
+the ssh client git would run is found in git's own order (the environment's `GIT_SSH_COMMAND`, else
+`core.sshCommand`, else `GIT_SSH`, else `ssh`) and, when its program's last path part is `ssh` or
+`ssh.exe` (git's rule), set as `GIT_SSH_COMMAND` with `-o BatchMode=yes -o StrictHostKeyChecking=yes
+-o UpdateHostKeys=no` inserted right after the program word (cut at its raw end, its quotes kept),
+ahead of the client's own arguments, since ssh takes the first value it obtains and a client's own
+`-o BatchMode=no` or `StrictHostKeyChecking=accept-new` would otherwise win: a key needing a
+passphrase no agent holds, or a host not yet in `known_hosts`, fails with ssh's own line, and no
+host key is recorded even where the account's ssh configuration says `accept-new`.
+`core.sshCommand` is read in the canonical, and for a clone at global, then system, scope only,
+never from the repository the working directory is in. A `GIT_SSH_COMMAND` or `core.sshCommand`
+value otherwise passes as it stands; a `GIT_SSH` program path is single-quoted when folded in (an
+inner quote as `'\''`), so a Windows path keeps its backslashes. Another client (plink,
+TortoisePlink, a wrapper) takes other options and is left as it is; for an ssh remote each push
+then prints one `warning: <GIT_SSH|GIT_SSH_COMMAND|core.sshCommand> is <program>, not ssh: ...` line
+on the bot's stderr (`Handoff.Warn`), naming the program alone, never its arguments, which may carry
+a password (`plink -pw`, `sshpass -p`). A `<transport>::<address>` remote (`ext::`, `fd::`) is not
+an ssh address. Proof: `go test ./internal/git -run
+'NoPrompt|PushCheck|SSH'` (an ssh stand-in that records its arguments and serves a local bare
+repository, so nothing contacts a network remote; a credential helper in the test's own global
+configuration that is never called). The hook
 appends each missing line of `sessions/<id>/home/trailers` through `git interpret-trailers`
 and never blocks a commit: with no binary beside `share/` it prints one `commit-msg: no ...`
 line and exits 0. The bot rewrites that file at each first sighting of a model and at every

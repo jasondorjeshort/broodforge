@@ -86,7 +86,8 @@ Reference: `internal/git/noprompt.go`, `noprompt_test.go`, the `Warn` field in `
 `internal/cli/worktree.go`, `docs/design/05-debug-interface-git.md`. Files: `internal/git/noprompt.go`
 [no-check: written by this pass] (`NoPromptEnv(ctx, dir, askpass string, token []byte) []spawn.Var`:
 `PushEnv`'s variables and, when the ssh client git would run is ssh itself, `GIT_SSH_COMMAND` set to it with
-`-o BatchMode=yes -o StrictHostKeyChecking=yes -o UpdateHostKeys=no` appended (the second is what refuses
+`-o BatchMode=yes -o StrictHostKeyChecking=yes -o UpdateHostKeys=no` inserted right after the program, ahead
+of the client's own arguments, since ssh takes the first value it obtains (the second is what refuses
 an unknown host and records no key under an account whose ssh configuration says `accept-new`); the client
 found in git's own order, the environment's `GIT_SSH_COMMAND`, `git config core.sshCommand`, `GIT_SSH`,
 else `ssh`, and judged by git's rule, a first word whose last path part is `ssh` or `ssh.exe`;

@@ -286,6 +286,9 @@ type Handoff struct {
 	// uncommitted changes become one WIP commit through the backend (commitDirty), so the end
 	// loses nothing. `worktree handoff` leaves it false.
 	CommitDirty bool
+	// Warn gets SSHWarning's line once per push (the handoff's and the land's) when the remote is
+	// an ssh address whose client is not ssh itself; nil drops it.
+	Warn func(string)
 }
 
 // Run hands the session off. Refusals keep the tree; a done push or request removes it through
@@ -499,8 +502,9 @@ func (h *Handoff) Discard(ctx context.Context) (Outcome, error) {
 	return out, nil
 }
 
-// PushEnv is the push's own variables: the askpass helper, the credential for it when there
-// is one, and git's terminal prompt off.
+// PushEnv is the push's own variables: the askpass helper and the credential for it when there
+// is one (run turns git's terminal prompt off). Every push, fetch and clone takes them through
+// NoPromptEnv, which adds ssh's batch mode.
 func PushEnv(askpass string, token []byte) []spawn.Var {
 	vars := []spawn.Var{{Name: "GIT_ASKPASS", Value: askpass}}
 	if len(token) > 0 {
@@ -510,11 +514,13 @@ func PushEnv(askpass string, token []byte) []spawn.Var {
 }
 
 // push is step 4's `git push <remote> refs/sessions/<id>:refs/heads/<branch>` from the
-// canonical, with the account's credential helpers cleared so only the askpass helper answers.
+// canonical, with the account's credential helpers cleared so only the askpass helper answers,
+// and nothing asked (NoPromptEnv).
 func (h *Handoff) push(ctx context.Context, out Outcome, token []byte) error {
 	details := map[string]string{"remote": out.Remote, "refspec": out.Refspec, "commits": strconv.Itoa(out.Commits)}
 	h.record(audit.KindPush, audit.PhaseAttempted, details)
-	_, err := run(ctx, CodeFailedPush, h.Session.Canonical, PushEnv(h.Backend.Askpass(), token),
+	h.warnSSH(ctx, out.Remote)
+	_, err := run(ctx, CodeFailedPush, h.Session.Canonical, NoPromptEnv(ctx, h.Session.Canonical, h.Backend.Askpass(), token),
 		"-c", "credential.helper=", "push", "--quiet", out.Remote, out.Refspec)
 	if err != nil {
 		details["error"] = messageOf(err)
@@ -523,6 +529,21 @@ func (h *Handoff) push(ctx context.Context, out Outcome, token []byte) error {
 	}
 	h.record(audit.KindPush, audit.PhaseDone, details)
 	return nil
+}
+
+// warnSSH gives Warn SSHWarning's line for remote's push address, once per push; with no Warn
+// nothing is looked up.
+func (h *Handoff) warnSSH(ctx context.Context, remote string) {
+	if h.Warn == nil {
+		return
+	}
+	url, err := run(ctx, CodeFailedPush, h.Session.Canonical, nil, "remote", "get-url", "--push", remote)
+	if err != nil {
+		return
+	}
+	if w := SSHWarning(ctx, h.Session.Canonical, strings.TrimSpace(url)); w != "" {
+		h.Warn(w)
+	}
 }
 
 // request builds the pull request from the remote's URL; only github remotes have one.
@@ -847,7 +868,8 @@ func (h *Handoff) landPush(ctx context.Context, res LandResult, token []byte, cl
 		details["claimed"] = claimed
 	}
 	h.recordAs(h.LandActor, audit.KindLand, audit.PhaseAttempted, details)
-	_, err := run(ctx, CodeFailedPush, h.Session.Canonical, PushEnv(h.Backend.Askpass(), token),
+	h.warnSSH(ctx, res.Remote)
+	_, err := run(ctx, CodeFailedPush, h.Session.Canonical, NoPromptEnv(ctx, h.Session.Canonical, h.Backend.Askpass(), token),
 		"-c", "credential.helper=", "push", "--quiet", res.Remote, res.Refspec)
 	if err != nil {
 		details["error"] = messageOf(err)

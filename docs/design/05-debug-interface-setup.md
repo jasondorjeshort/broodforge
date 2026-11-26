@@ -41,6 +41,17 @@ another value is a usage error, exit 2; set beside `BROODFORGE_SETUP_FAKE_DISCOR
 A later run with `--discord live` counts the placeholders as no id and replaces them, asking
 nothing, so a dry-run root the owner chooses to promote goes live with one more `setup` and no
 `mismatch` (the `dev` root itself is never promoted: `05-debug-interface-dev-instance.md`).
+The push check (`decisions/0027-setup-guided.md`, The push check; P43): `project`, after a clone it
+made and on a present clone, and `check` run `git.PushCheck`, `git push --dry-run` of the default
+branch's tip to `refs/heads/broodforge/<instanceName>/setup-check` on the project's remote from the
+canonical, the stored git credential passed when the project names one, in the environment that
+asks nothing (`05-debug-interface-git.md`, Drive), for every `handoff` value. It writes nothing at
+the remote, and cannot see a refusal the remote makes only on receipt. Refused in `project`: `fix
+project  the bot cannot push to <remote URL>: <git's line>` and `refused-project`, the clone kept so
+the next run meets the check again there; under `--check` the `project` step leaves it to `check`.
+In `check`, one line per project whose canonical exists: `ok  check  push  <project id>  ok`, or a
+failing `push  <project id>  <git's line>` and `check-failed`; `--check` reads the credential as a
+reader (no store write, no sweep), so it still runs beside a bot.
 Observe. `setup --check` prints every step's line, changes nothing, binds nothing, polls nothing,
 and exits 1 with `error: check-failed: <steps>` naming the steps that printed `fix`; it is
 `(file)` and runs beside a bot. While a setup runs it holds the control address: `status` answers
@@ -63,7 +74,7 @@ run created, and its `calls` list records every write. It is refused `live-insta
 `bin/broodforge scratch run -- bash tests/repro/setup.sh` drives the steps against it on roots under
 a scratch root, the scratch root's `remote/scratch.git` as the repository and a stand-in engine on
 `PATH`: a fresh `--yes` run with the token on stdin (the invite and the Manage Roles removal `fix`,
-then `ok`), the rerun (only `ok` and `skip`, `config/` unchanged, nothing written to Discord),
+then `ok`; `check`'s `push  scratch  ok` line, no branch written at the remote), the rerun (only `ok` and `skip`, `config/` unchanged, nothing written to Discord),
 `--check` on an empty root and on a half-written config, `needs-input-repo`, `needs-input-token`
 with the portal `fix`, `setup key` on a present key then `key-in-use`, `mismatch-key`, `running`
 with a bot on the root, a setup paused at the key (`start-control`, `setup-running`, `status
@@ -76,7 +87,9 @@ turned live against the scripted Discord with `100`, `200` and `10` gone) and `g
 ./internal/setup -run 'TestDryRun|TestPlaceholders'`. The Go proofs: `go test ./internal/setup -run
 'TestSteps|TestRerun|TestRefusals|TestSingleWriter|TestJSON|TestDiscordSteps|TestRole|TestChannels'`,
 `go test ./internal/discord -run 'TestSetupAPI|TestInviteURL|TestFakeSetup'` and `go test
-./internal/cli -run TestProofSetup`.
+./internal/cli -run TestProofSetup`. The push check: `go test ./internal/setup -run TestPushCheck` (an
+ssh stand-in that serves the clone and refuses the push: `refused-project` twice, then, allowed, the
+stored token reaching it on every check; a remote gone before `--check`: `check-failed`).
 
 Isolation. No line prints a secret: the key once, in the `key` step's line, never again; the bot
 token and the git credential are read hidden or from stdin and stored by id. One secret per

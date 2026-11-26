@@ -92,6 +92,8 @@ grep -qx 'waiting for the bot to join' "$work/err" || fail "no waiting line"
 grep -qx "fix  role  remove Manage Roles from the bot's role in Server Settings, Roles; setup is waiting" "$work/out" || fail "no removal line"
 grep -qx 'ok  channels  Sessions 9001, #scratch 9002, #scratch-notices 9003, Ended sessions 9004' "$work/out" || fail "the channels were not created"
 grep -qx 'ok  check  discord check  guild  3000  Test' "$work/out" || fail "discord check is not echoed in check"
+grep -qx 'ok  check  push  scratch  ok' "$work/out" || fail "no push check line in check"
+git -C "$repo" branch --list 'broodforge/*' | grep -q . && fail "the push check wrote a branch at the remote"
 grep -q '^skip  git-credential  deferred' "$work/out" || fail "git-credential is not deferred"
 grep -q "^ok  engine  .*/stub/claude[^/]*  2\.1\.296$" "$work/out" || fail "the engine is not the stand-in"
 bad=$(grep -v -E '^(ok  |fix  (guild|role)  |skip  git-credential  )' "$work/out" || true)

@@ -737,7 +737,8 @@ func (s *State) setGitCredential(pdoc *config.Doc, id string) error {
 }
 
 // stepProject clones the canonical into projects/<id>/ with the stored git credential through
-// GIT_ASKPASS, the push's route; a present clone with the same remote is skip.
+// GIT_ASKPASS, the push's route; a present clone with the same remote is skip. Outside --check
+// the push check follows the clone, made or found (afterClone).
 func stepProject(ctx context.Context, s *State) (Line, error) {
 	const step = "project"
 	pdoc, l, err := s.projectDoc(step)
@@ -769,17 +770,18 @@ func stepProject(ctx context.Context, s *State) (Line, error) {
 				return Line{}, err
 			}
 			if !yes {
-				return skip(step, "kept "+have), nil
+				return s.afterClone(ctx, pdoc, canonical, skip(step, "kept "+have), nil)
 			}
 			if err := git.SetOriginURL(ctx, canonical, remote, s.repoURL); err != nil {
 				return Line{}, toControl(err)
 			}
-			return ok(step, canonical+"  "+s.repoURL), nil
+			return s.afterClone(ctx, pdoc, canonical, ok(step, canonical+"  "+s.repoURL), nil)
 		}
 		if pdoc.String("repo", "defaultBranch") == "" && !s.check {
-			return s.defaultBranch(ctx, s.project, pdoc, canonical)
+			l, err := s.defaultBranch(ctx, s.project, pdoc, canonical)
+			return s.afterClone(ctx, pdoc, canonical, l, err)
 		}
-		return skip(step, canonical), nil
+		return s.afterClone(ctx, pdoc, canonical, skip(step, canonical), nil)
 	}
 	if s.check {
 		return fix(step, "no clone at "+canonical+"; run setup"), nil
@@ -886,7 +888,148 @@ func (s *State) clone(ctx context.Context, id string, pdoc *config.Doc, url, can
 		msg += "; add the token with setup git-credential and rerun"
 		return fix(step, msg), refused(step, msg)
 	}
-	return s.defaultBranch(ctx, id, pdoc, canonical)
+	l, err := s.defaultBranch(ctx, id, pdoc, canonical)
+	return s.afterClone(ctx, pdoc, canonical, l, err)
+}
+
+// afterClone is the project step's push check on a clone it made or found (decisions/
+// 0027-setup-guided.md, The push check): l and err as they are under --check, whose check step
+// makes the push check instead, or when err is set; a refusal is the step's fix line and
+// refused-project, which the next run meets again at this step.
+func (s *State) afterClone(ctx context.Context, pdoc *config.Doc, canonical string, l Line, err error) (Line, error) {
+	if s.check || err != nil {
+		return l, err
+	}
+	url, refusal, err := s.pushCheck(ctx, pdoc, canonical)
+	if err != nil {
+		return Line{}, err
+	}
+	if refusal != "" {
+		msg := "the bot cannot push to " + url + ": " + refusal
+		return fix("project", msg), refused("project", msg)
+	}
+	return l, nil
+}
+
+// pushCheck runs git.PushCheck from canonical: the default branch's tip to
+// refs/heads/broodforge/<instanceName>/setup-check on the project's remote, with the stored git
+// credential when the project names one, for every handoff value. It returns the remote's URL
+// and, when the push would be refused, git's line; err is a failure before git could answer.
+func (s *State) pushCheck(ctx context.Context, pdoc *config.Doc, canonical string) (url, refusal string, err error) {
+	inst, err := s.instanceDoc()
+	if err != nil {
+		return "", "", toControl(err)
+	}
+	if inst == nil {
+		return "", "", control.NewError(CodeNoConfig, s.instancePath()+" is missing; run setup")
+	}
+	b, err := s.backend(inst)
+	if err != nil {
+		return "", "", err
+	}
+	remote := pdoc.String("repo", "remote")
+	if remote == "" {
+		remote = "origin"
+	}
+	url, err = git.OriginURL(ctx, canonical, remote)
+	if err != nil {
+		return "", "", toControl(err)
+	}
+	branch := pdoc.String("repo", "defaultBranch")
+	if branch == "" {
+		if branch, err = git.HeadBranch(ctx, canonical); err != nil {
+			return "", "", toControl(err)
+		}
+	}
+	token, err := s.gitToken(inst, pdoc)
+	if err != nil {
+		return "", "", err
+	}
+	err = git.PushCheck(ctx, canonical, remote, "refs/heads/"+branch, "broodforge/"+s.instance+"/setup-check", b.Askpass(), token)
+	clear(token)
+	var ge *git.Error
+	if errors.As(err, &ge) && ge.Code == git.CodePushCheck {
+		return url, strings.TrimPrefix(ge.Message, "git push: "), nil
+	}
+	if err != nil {
+		return "", "", toControl(err)
+	}
+	return url, "", nil
+}
+
+// gitToken is the project's stored git credential, nil when it names none. Under --check, which
+// runs beside a bot, the store is read read-only and the credential file without the writer's
+// sweep (ADR 0022, amended 2026-11-25).
+func (s *State) gitToken(inst, pdoc *config.Doc) ([]byte, error) {
+	cid := pdoc.String("repo", "gitCredentialId")
+	if cid == "" {
+		return nil, nil
+	}
+	if !s.check {
+		svc, err := s.service()
+		if err != nil {
+			return nil, err
+		}
+		token, err := svc.Secret(cid)
+		if err != nil {
+			return nil, toControl(err)
+		}
+		return token, nil
+	}
+	key, err := s.keyPath(inst)
+	if err != nil {
+		return nil, err
+	}
+	r, err := store.OpenReadOnly(s.root)
+	if err != nil {
+		return nil, toControl(err)
+	}
+	defer r.Close()
+	rec, err := credentials.Show(r, cid)
+	if err != nil {
+		return nil, toControl(err)
+	}
+	if rec.Status == credentials.StatusRemoved {
+		return nil, mismatch("git-credential", cid, "no such credential")
+	}
+	v, err := credentials.OpenReader(credentials.StorePath(s.root), key)
+	if err != nil {
+		return nil, toControl(err)
+	}
+	token, err := v.Get(rec.StoreRef)
+	if err != nil {
+		return nil, toControl(err)
+	}
+	return token, nil
+}
+
+// pushEchoes are the check step's push lines, one per project whose canonical exists:
+// `push  <project id>  ok`, or a failing `push  <project id>  <git's line>`.
+func (s *State) pushEchoes(ctx context.Context) []Echo {
+	var out []Echo
+	for _, id := range s.projects() {
+		pdoc, _, err := config.ReadDoc(s.projectPath(id))
+		if err != nil || pdoc == nil {
+			continue // the config and project steps name it
+		}
+		canonical := pdoc.String("repo", "canonical")
+		if canonical == "" {
+			canonical = s.canonicalDefault(id)
+		}
+		if !exists(canonical) {
+			continue // the project step's fix names it
+		}
+		_, refusal, err := s.pushCheck(ctx, pdoc, canonical)
+		switch {
+		case err != nil:
+			out = append(out, Echo{Text: "push  " + id + "  " + control.OneLine(err.Error())})
+		case refusal != "":
+			out = append(out, Echo{Text: "push  " + id + "  " + refusal})
+		default:
+			out = append(out, Echo{OK: true, Text: "push  " + id + "  ok"})
+		}
+	}
+	return out
 }
 
 // defaultBranch writes project id's repo.defaultBranch from the clone's HEAD when the file has
@@ -976,8 +1119,8 @@ func stepDefaults(_ context.Context, s *State) (Line, error) {
 	return skip(step, have), nil
 }
 
-// stepCheck runs `config check`, `spawn preflight` and `discord check` in process and echoes
-// each line.
+// stepCheck runs `config check`, `spawn preflight`, `discord check` and the push check in
+// process and echoes each line.
 func stepCheck(ctx context.Context, s *State) (Line, error) {
 	const step = "check"
 	var echoes []Echo
@@ -985,6 +1128,7 @@ func stepCheck(ctx context.Context, s *State) (Line, error) {
 		echoes = s.env.Checks(ctx, s.root)
 	}
 	echoes = append(echoes, s.discordEchoes(ctx)...)
+	echoes = append(echoes, s.pushEchoes(ctx)...)
 	if len(echoes) == 0 {
 		return skip(step, "not run"), nil
 	}

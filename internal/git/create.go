@@ -66,8 +66,8 @@ type FetchResult struct {
 
 // Fetch is step 0 of clone at session start, in the canonical: `git -c credential.helper=
 // fetch --quiet --no-tags --no-write-fetch-head <remote> +refs/heads/<db>:refs/remotes/<remote>/<db>`
-// with the push's askpass and token (PushEnv), under FetchTimeout, then, under deadlines of their
-// own, the local branch and the fetched ref compared with `merge-base --is-ancestor` both ways. Behind is fast-forwarded
+// with the push's askpass and token, asking nothing (NoPromptEnv), under FetchTimeout, then,
+// under deadlines of their own, the local branch and the fetched ref compared with `merge-base --is-ancestor` both ways. Behind is fast-forwarded
 // (`merge --ff-only` while HEAD is the branch, else `update-ref <ref> <new> <old>`); equal is
 // nothing; ahead is left alone with its count. Neither containing the other is an *Error with
 // code canonical-diverged naming both commits. A fetch or fast-forward that fails or times out
@@ -82,7 +82,7 @@ func Fetch(ctx context.Context, s Session, askpass string, token []byte) (FetchR
 		return FetchResult{Stale: true, Error: line, Commit: LocalCommit(ctx, s)}, nil
 	}
 	fctx, cancel := context.WithTimeout(ctx, FetchTimeout)
-	_, err := run(fctx, CodeFetch, s.Canonical, PushEnv(askpass, token), "-c", "credential.helper=", "fetch", "--quiet",
+	_, err := run(fctx, CodeFetch, s.Canonical, NoPromptEnv(fctx, s.Canonical, askpass, token), "-c", "credential.helper=", "fetch", "--quiet",
 		"--no-tags", "--no-write-fetch-head", s.Remote, "+"+branch+":"+tracking)
 	timedOut := errors.Is(fctx.Err(), context.DeadlineExceeded)
 	cancel()
@@ -198,14 +198,15 @@ func isAncestor(ctx context.Context, dir, a, b string) (bool, error) {
 // CloneCanonical is a project's canonical checkout created by `broodforge setup` (ADR 0027):
 // `git clone` of url into dir as the bot's own account, the account's credential helpers
 // cleared so the askpass helper is the one answer, with the stored git credential (none when
-// token is empty) on that one process, as the push carries it (PushEnv). A refusal is an
+// token is empty) on that one process, as the push carries it, asking nothing (NoPromptEnv;
+// core.sshCommand read at global and system scope, as no repository exists yet). A refusal is an
 // *Error with code clone and git's most telling line.
 func CloneCanonical(ctx context.Context, askpass, url, dir string, token []byte) error {
 	parent := filepath.Dir(dir)
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return &Error{Code: CodeClone, Message: err.Error()}
 	}
-	_, err := run(ctx, CodeClone, parent, PushEnv(askpass, token), "-c", "credential.helper=", "clone", "--quiet", "--", url, dir)
+	_, err := run(ctx, CodeClone, parent, NoPromptEnv(ctx, "", askpass, token), "-c", "credential.helper=", "clone", "--quiet", "--", url, dir)
 	return err
 }
 
