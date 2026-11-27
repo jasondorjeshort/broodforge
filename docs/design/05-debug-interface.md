@@ -29,7 +29,7 @@ has a bot token's shape, checked before anything connects) and opens the gateway
 socket (`05-debug-interface-discord-live.md`); any of it failing is `start-discord`. With only `fake`
 channels, steps 5 and 6 skip the engine checks. `broodforge status [--wait <seconds>] [--expect ok|last-good|setup]` waits for the
 socket to answer and prints, in order: `config: ok` or `config: last-good from <time>`, `discord:
-live|dry-run connected|disconnected` (dry-run is always connected), `sessions: <open> open,
+live|dry-run connected|disconnected` (dry-run is always connected; from P51 a line `relay: login by direct message` follows while `relay.loginByDirectMessage` is on, `05-debug-interface-credentials.md`), `sessions: <open> open,
 <waiting> waiting-for-answer, <interrupted> interrupted`, `worktrees: <kept> kept with unpushed
 commits`, `backup: last good <age> ago|none` (age `45s`, `12m`, `3h`, `2d`), `engine: <path>
 <version>` (`-` when unset); `--json` nests the same under those keys and adds `projects`, one `{"id","canonical":{"branch","commit",
@@ -50,7 +50,7 @@ after step 2, before any write, so a second bot never touches the first's sessio
 ## Configuration
 
 Drive. `broodforge config check (file)` validates `config/` without the bot: `ok  <projects>
-<channels>`, exit 0, then warnings prefixed `warning:` (a timeout above a year is one, capped at 525600; `subagentPromptTimeoutMinutes` 0 or negative is a `bad-config` error and above 1440 a warning, capped; ADR 0028's two land warnings, `05-debug-interface-git.md`, Landing); on any
+<channels>`, exit 0, then warnings prefixed `warning:` (a timeout above a year is one, capped at 525600; `subagentPromptTimeoutMinutes` 0 or negative is a `bad-config` error and above 1440 a warning, capped; ADR 0028's two land warnings, `05-debug-interface-git.md`, Landing; from P51 the relay's while `relay.loginByDirectMessage` is on, `05-debug-interface-credentials.md`); on any
 problem one `error: bad-config: <file>: <what>` line each, exit 1 (a channel id in two project files is one, R-07; an unknown or
 repeated key names its dotted path, `duplicate key channels.100`); paths print with `/` on both
 hosts; no `config/instance.json` is `no-config`. `broodforge config show [--effective] [--channel
@@ -115,36 +115,7 @@ Moved to `05-debug-interface-session.md`: `register <user id>|list|show|set-defa
 
 ## Credentials
 
-Drive. `broodforge credential init (file)` writes the store key file the instance config names
-and prints `<key hex>  <key file>` once, at init, so the owner can put it in a password manager (a
-restore from an empty host needs it; ADR 0022); never again: `credential show` and every other
-command print the path only. An existing key file is `error: key-exists: <path>`, exit 1, and
-nothing is written. `credential add --kind api-key --user <user id> --label <text>` reads the
-value from stdin (never an argument) and prints the new id `cred-<base36>`; the user must be
-registered (`unknown-user`). `credential add
---kind subscription --user <user id> --label <text>` runs `harness-create` for `<root>/harness/<id>`
-through the spawn backend (ADR 0022 companion; same-account: a directory operation), records the credential as `needs-login` and prints the
-id; it writes no settings, since the hook's settings file is per session. `credential add
---instance --kind bot-token --label <text>` records one of the instance's own credentials, the
-Discord bot token (provider `discord`, no user, `user_id` null): `--instance` is exclusive with
-`--user` (a usage error), the value is read from stdin, and `bot-token` with `--user` is
-`bad-kind`; it is the kind `discord.botCredentialId` names, and only the gateway and `discord
-check|list` read its value. `credential login
-<id>` prints the exact command the user runs to complete the engine's own login into that
-directory (spike C25's, `CLAUDE_CONFIG_DIR=<dir> <engine.path> auth login`, sh quoting); `credential login <id> --done` records `usable` once the owner
-has run it; a `bot-token` has no login (`bad-kind`); `--relay`, ADR 0022's relay, is not built
-and is refused `not-built` (the plan: refused unless `relay.loginByDirectMessage` is true, and
-`usable` recorded on success). `credential list [--user <id>]` prints `<id>
-<kind>  <user id>  <label>  usable|needs-login|removed  <last used or ->`, the user `-` for an
-instance credential; the status is the
-store's record (03): the bot never reads the config directory to infer it. `credential remove
-<id>` marks it removed; the next `session start` naming it is refused (R-41). `credential show <id> --json` prints the record without
-any store value, plus `meter`: the latest `rate-limit` event of a turn paid by it (`status`, `rateLimitType`, `fiveHour` and `sevenDay` with
-`utilization` and `resetsAt`, either `null` when the event did not carry it, `overageStatus`, `isUsingOverage`, `seenAt`, `session`; ADR 0021's `credential_meter`, P28), `null` before one.
-Observe. `credential list`; `audit --kind credential-added,credential-removed`. Reproduce. `printf scratch | broodforge --root <r> credential
-add --kind api-key --user 1001 --label t`; a delivery bug is read from the fake's `received-<n>.json`, whose `delivery` field carries the kind
-and the id (03), never the value. Isolation. The scratch store key lives under the scratch root; the fake accepts only the fixed string and
-refuses any other value with exit 1.
+Moved to `05-debug-interface-credentials.md`: `credential init|add|login|list|remove|show`, the host sign-in (`credential login <id>` running the engine's own sign-in, `--done`, `--print`; P50), the direct-message login relay (P51), and `relay.loginByDirectMessage` with the terms an operator reads before setting it.
 
 ## Session lifecycle without Discord
 

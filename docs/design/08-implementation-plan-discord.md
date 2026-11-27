@@ -33,6 +33,7 @@ lists every configured channel `present`, `perms:ok`; `serve --discord live` on 
 root with the fake: the owner registers, starts, sends, clicks Allow and ends from Discord while an
 agent reads `session tail` and `audit`; with P7's real engine this is the vision's first usable
 version. Depends on: P11; the bot token and a test guild.
+The relay and `credential login --relay` named above were not built here: P51 of `08-implementation-plan-credential-login.md` builds the relay, without that flag.
 
 ## P12a. Model and effort from Discord (small; owner sees the header line and replies)
 

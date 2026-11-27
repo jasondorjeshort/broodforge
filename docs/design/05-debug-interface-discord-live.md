@@ -135,3 +135,28 @@ list in `05-debug-interface-session.md` writes its row, a refused `tail` and the
 Isolation. Dry run and the fake REST; the live format is the same code. The owner's step, once: after a
 restart of the live bot, click `End session` on an interrupted session's header and read `serve.log` and
 `audit` for the matching lines, then the lobby for the summary.
+
+## The login relay's interactions (P51)
+
+The whole surface is `05-debug-interface-credentials.md` (The login relay); this is what the gateway does
+for it, and nothing here applies while `relay.loginByDirectMessage` is false. The intents do not change:
+the bot still reads no direct message, since the code comes back as a form's submission, an interaction.
+Sending. The relay's messages go straight to `CreateDMChannel`, then `CreateMessage` or `UpdateMessage`,
+not through the mask or the coalescer: the link is the one text the mask must not cut, and a direct
+message is no session's post. They carry the suppress-embeds flag, so Discord fetches no preview of the
+link. The outbox still gets one line per relay post, with the text's name in place of its body. Discord's
+`50007` on the create ends the login (`dm-refused`) and the command's deferred answer becomes 04's line.
+Receiving. A click on the message's button and the form's submission arrive with no guild id. The rule
+that drops another guild's interaction (`other-guild`) admits a guild-less one only when its custom id is
+the relay's, `bfl:<credential id>:<nonce>` on the button and `bfm:login-code:<credential id>:<nonce>` on
+the form, and only from the user the login belongs to (`not-yours`); every other guild-less interaction is
+acknowledged and dropped as before. The click is answered with the form at once (a form cannot follow a
+deferred answer); the submission is acknowledged with a deferred update of the message, which is then
+edited through REST, first to 04's checking line with the button gone, then to the outcome.
+Inbound log. `<kind>` and `<route>` are `command` `credential login`, `click` `login <credential id>` and
+`modal` `login-code`; the field, the nonce and the link never appear, as no option, field or raw custom id
+does. Under `--trace` the relay's REST calls are lines like any other, without a URL or a body. The one
+logger that could quote a message is disgo's REST client, which logs a failed call's response body at
+Error, above the Warn filter `NewGateway` sets: its handler is wrapped to drop the `body` attribute of
+every record, the relay's or not.
+Reproduce. `go test ./internal/discord -run 'TestLoginRelay|TestLive'`, as the credentials doc lists.

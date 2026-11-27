@@ -265,15 +265,15 @@ same-account root); 04 (Step 12). Read first: `docs/reference/go-on-windows.md`,
 `docs/findings/2026-10-15-spike-login-claims-for-adr-0020.md` and `spike/login.ts`, whose shape this pass
 reproduces. Reference: the second design's plan entry P22 and its 05 sibling's The login
 (`docs/design/08-implementation-plan-setup.md` and `docs/design/05-debug-interface-discord-setup.md` on the
-branch); it was not built there. Files: `internal/spawn/login.go` [no-check: written by this pass]
-(`EngineLogin(ctx, enginePath, configDir string, stdin io.Reader, stdout, stderr io.Writer) error` and
-`EngineLoginStatus(enginePath, configDir string) error`, the environment as `EngineVersion` sets it, no
-window on Windows, `same-account` only); `internal/setup/login.go` and `login_test.go` [no-check: written by
+branch); it was not built there. Files: `internal/spawn/login.go` [no-check: written by P50,
+`08-implementation-plan-credential-login.md`, which lands before this pass] (used as P50 leaves it:
+`EngineLogin` on three pipes, `EngineLoginStatus`, and `EngineLoginConsole` for the fallback below;
+`same-account` only); `internal/setup/login.go` and `login_test.go` [no-check: written by
 this pass] (the step as the companion gives it, a client of the bot through `credential.list`,
 `credential.login` and `register.set-default`, the registrations read from the store file read-only);
 `internal/cli/setup.go` (`setup login [<credential id>] [--print] [--guided]`, two words; on another backend
 `fix  login  held`, until P25); `internal/setup/setup.go` (a guided run goes on into it after `next`);
-`internal/setup/text.go` (`S10.*`); `05-debug-interface-setup.md` and `05-debug-interface.md` (Credentials).
+`internal/setup/text.go` (`S10.*`); `05-debug-interface-setup.md` and `05-debug-interface-credentials.md`.
 Proof: `go test ./internal/setup -run TestLogin`, against `controltest` serving the real register and
 credential handlers, stdin a pipe the test writes between its own acts: nobody registered, `S10.noreg`, then
 a registration and its confirmation; several, one picked; no credential, then a subscription, the stand-in
@@ -281,11 +281,11 @@ login printing a link and reading the code, status 0, the credential `usable` an
 exits 1, `S10.failed`, then a good one; exit 0 with status 1, nothing recorded; an `api-key` credential with
 no login; a usable default left with `S10.default-kept`; a credential removed between the pick and the
 record, `S10.refused`; `s` at each wait, `S10.later`, exit 0; the server closed mid-step; off a terminal
-without `--guided`, `needs-input-login`; the code, the link, the name and the email absent from the log. `go
-test ./internal/spawn -run TestEngineLogin`: the stand-in sees `CLAUDE_CONFIG_DIR` and no inherited `CLAUDE*`
-or `ANTHROPIC_*` name. Owner steps (no turn is run): (1) on the root P47 started, step 12 for himself with a
+without `--guided`, `needs-input-login`; the code, the link, the name and the email absent from the log. The
+login functions' own proof, the child's environment with it (`CLAUDE_CODE_GIT_BASH_PATH` is the one
+inherited `CLAUDE*` name `spawn.Environment` keeps), is P50's. Owner steps (no turn is run): (1) on the root P47 started, step 12 for himself with a
 subscription; an agent then reads `credential list` (`usable`) and `register list`; (2) `s` at `10b` on
 another run, then `setup login` alone. A relayed login that hangs or fails in (1) turns on the companion's
 fallback, the engine given the terminal, in this pass. Does not: run a turn; register a person or add a
-credential itself; print or log the code, the link or the engine's output; build the direct-message relay or
-P25's service-account form. Depends on: P47.
+credential itself; print or log the code, the link or the engine's output; build the direct-message relay (P51) or
+P25's service-account form. Depends on: P47, P50.

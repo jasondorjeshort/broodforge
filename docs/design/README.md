@@ -28,6 +28,7 @@ Planned documents (added as we go):
 | `05-debug-interface-setup.md` | Companion to 05: `broodforge setup`'s drive, observe, reproduce and isolation (the steps' lines, `--check`, `setup <step>`, `--discord dry-run`, the held control address and `status`'s `config: setup`), the surface itself being ADR 0027's companion |
 | `05-debug-interface-dev-instance.md` | Companion to 05: the kept development instance on the owner's PC (root, instance `dev`, dry-run, the owner's engine, this repository as its project), what distinguishes it from scratch and from the service instance, the agent's loop (the `run` skill), the owner's one credential step |
 | `05-debug-interface-session.md` | Companion to 05: registration and participants, the session commands (`session start\|send\|show\|tail\|list` and the rest), the trace summaries and deciders `session tail` shows, prompt-mode defer and resume |
+| `05-debug-interface-credentials.md` | Companion to 05: the `credential` commands, the host sign-in (`credential login <id>` running the engine's own sign-in in the caller's terminal, `--done`, `--print`; P50), the direct-message login relay's drive, observe, reproduce and isolation (P51), and `relay.loginByDirectMessage` with the terms an operator reads before switching it on (ADR 0020 as amended 2026-11-27) |
 | `05-cli-conventions.md` | Companion to 05: the one binary and its flags, the control-socket wire format, output and exit-code rules, `--expect`, the scratch root, the shared isolation rules |
 | `06-platforms.md` | Target hosts, what each asks of every part, the sharing strategy between hosts, and the major choices bundled into proposal loops |
 | `07-spike-plan.md` | The spike that tests claims C25 to C39 of ADRs 0020 and 0022 before application code: per claim the host, the owner step first, the commands, the evidence, the fallback; the throwaway `spike/` code and the fixtures kept; cost; exit criterion |
@@ -38,6 +39,7 @@ Planned documents (added as we go):
 | `08-implementation-plan-setup.md` | Companion to 08: the passes P20 to P26 that build ADR 0027 (the Windows host spike, `setup` host-neutral, the Discord steps, `setup host` on Windows, `config export` and `--from`, `setup login`, the droplet), the machines each verifies on, and which pass lands each command, under 08's conventions |
 | `08-implementation-plan-setup-guided.md` | Companion to 08: the passes P41 to P48 that build ADR 0027's amendment of 2026-11-25 (the reader's open of the credential store, `serve` listening at its probe and answering `starting`, a git that can ask nothing and the push check, `discord list`, the guided run with the practice repository and the picks, the engine search, the start, the same-account sign-in), each with the file of the second setup design it takes as reference, under 08's conventions |
 | `08-implementation-plan-setup-boot.md` | Companion to 08: the pass P49 that builds ADR 0027's amendment of 2026-11-27, after P47 (the loop `serve --restart`, `setup boot` with its status, remove, print and elevated register forms, the `boot` step and its question before the start, the installed copy, the Windows task, the systemd user unit and the cron line), the owner's open question it waits on and its precondition, under 08's conventions |
+| `08-implementation-plan-credential-login.md` | Companion to 08: the passes P50 and P51 from the owner's decision of 2026-11-27 (`credential login <id>` in one line that runs in every shell; the direct-message login relay built, off by default and enabled only by hand, with the terms paragraph its commit carries), under 08's conventions |
 | `08-implementation-plan-engine-stream.md` | Companion to 08: the passes P28 and P29 from the 2026-10-29 triage (the `rate_limit_event` line as a `rate-limit` event with a per-credential meter; the unknown event shrunk to its type, subtype, length and head), under 08's conventions |
 | `08-implementation-plan-canonical.md` | Companion to 08: the passes P30 and P31 from the 2026-10-29 triage (the canonical fetched and fast-forwarded before the clone; the review fact of ADR 0025 rule 7 measured against the sha the bot bundled at the reviewer's launch), under 08's conventions |
 | `08-implementation-plan-golden-sessions.md` | Companion to 08: the pass P32 (golden sessions: a recorded session's events replayed through the dry-run renderer by `discord render --golden`, its outbox and transcript diffed against the blessed ones, `--update` to re-bless, one transcript per session, the P11 replay fixtures promoted and one golden captured on the dev root), under 08's conventions |
@@ -61,7 +63,10 @@ Decisions so far (this project's own; Hatchery's records are in
   through one `PreToolUse` hook (`deny`, `allow`, `defer`); `--setting-sources user` on every
   process; usage as `modelUsage` deltas; subscriptions as a per-user config dir the user logs
   into (no stored tokens, relay off by default), API keys as env. The Agent SDK waits on a
-  license exception and a clean Windows interrupt. Five spike claims it must check.
+  license exception and a clean Windows interrupt. Five spike claims it must check. Amended 2026-11-27 on the
+  owner's decision: the direct-message login relay is built by P51, stays off by default and is enabled only by hand,
+  never by setup; enabling it is the operator's responsibility under Anthropic's terms, the question whether a
+  relayed sign-in is "Anthropic's own flow" still unasked and unanswered.
 - [0021 Storage](decisions/0021-storage.md): one SQLite file in WAL mode for records, usage and
   the audit log (append-only table, scoped as forensics, with a file sink and a nightly JSONL
   export); configuration in owner-edited files with immutable project ids and a last-good
@@ -75,7 +80,9 @@ Decisions so far (this project's own; Hatchery's records are in
   the engine's sandbox as mitigations; on the PC the whole instance under a second standard
   account from Task Scheduler, gaps stated; one AES-GCM store with the key outside the backup set;
   a shared clone per session handed back as a git bundle, the bot never opening a session's
-  repository; WSL2 and a per-turn cross-account Windows spawn deferred. A table of spike claims.
+  repository; WSL2 and a per-turn cross-account Windows spawn deferred. A table of spike claims. Amended
+  2026-11-27: `credential login <id>` runs the engine's sign-in itself; the relay's shape (each member for
+  their own credential, the link by direct message, the code through a form, nothing kept, bounded).
   Companion [Linux spawn and handoff](decisions/0022-linux-spawn-and-handoff.md): the bind list,
   sudoers, entry wrapper, signal path, clone and bundle steps.
 - [0023 Language for the long term](decisions/0023-language-for-the-long-term.md): under the

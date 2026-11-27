@@ -13,13 +13,13 @@ named by the first column. A component talks only to the ones its row names; eve
 
 | Component | Owns | Talks to |
 |---|---|---|
-| `discord` | Gateway, command parsing, role lookup at the moment of an action (N-18), the key-paste scan, rendering of session events into posts and edits written to an outbox sink (the dry-run renderer's output, read over control as `session outbox`), the per-session coalescer (R-21) with an injectable clock, buttons; `discord inject message\|click` feeds its handlers without a gateway, dry-run only | `SessionService`, `config`, `policy` |
+| `discord` | Gateway, command parsing, role lookup at the moment of an action (N-18), the key-paste scan, rendering of session events into posts and edits written to an outbox sink (the dry-run renderer's output, read over control as `session outbox`), the per-session coalescer (R-21) with an injectable clock, buttons, the login relay's direct message, button and form (through `serve`'s `Credentials` adapter, as `/credential` is); `discord inject message\|click\|command\|modal` feeds its handlers without a gateway, dry-run only | `SessionService`, `config`, `policy` |
 | `control` | The local socket the CLI connects to; exposes `SessionService` and the read commands of ADRs 0021 and 0022 as request and response lines; 05 fixes the commands; calls `policy`'s role check as `discord` does | `SessionService`, `store`, `backup`, `policy` |
 | `session` | `SessionService`: state machine, participants, turn queue, mode switches, idle and prompt timeouts, the end-of-session sequence; emits `SessionEvent`s | `engine`, `git`, `policy`, `credentials`, `store`, `audit` |
 | `engine` | The `Engine` interface, the `claude-code` implementation (one process per turn through `spawn`), the `fake`, the stream parser, usage deltas | `spawn`, `credentials` (secret handed to the spawn only) |
 | `hook` | `broodforge hook pre-tool-use` and `hook post-tool-use`, run by the engine inside the session: a function of stdin and environment, then, in code reach, the repository's hooks of that event as children from the copy (`03-hook-contract.md`, The child chain) | `policy` (the decision function it shares with `session`); nothing in the bot process |
 | `policy` | The reach table, the decision function the hook and `session` share, the deny text, the role check (a pure function of supplied roles and a channel's role list), the model display-name map | nothing (pure) |
-| `credentials` | `CredentialStore` over `credentials/store.json`, credential status, harness config directories through `engine-entry`, `credential login`, the DM relay (off by default) (ADR 0022) | `spawn`, `store` (the credential rows), `audit` |
+| `credentials` | `CredentialStore` over `credentials/store.json`, credential status, harness config directories through `engine-entry`, `credential login`'s record, the DM relay's login half (`Relay`: the engine's login child, its bounds, the result; in memory, off by default) (ADR 0022 as amended 2026-11-27) | `spawn`, `store` (the credential rows), `audit` |
 | `store` | The SQLite data layer, migrations, reconciliation, scratch roots (ADR 0021) | `audit` writes in a `store` transaction; the import is `audit` to `store`, one direction |
 | `audit` | The sink interface: the `audit_event` table first, the optional file sink second | `store` |
 | `git` | Canonical checkouts, `refs/sessions/*`, clone and bundle through the spawn backend, the attribution check, push and pull request | `spawn`, `credentials`, `audit` |
@@ -28,7 +28,7 @@ named by the first column. A component talks only to the ones its row names; eve
 | `backup` | `backup snapshot`, `verify`, `rehearse` (never scheduled by the bot) | `store` |
 | `config` | Loading, validation, last-good, `reload`, `config check` | `credentials` (id existence), `policy` (the model and effort values) |
 | `setup` | `broodforge setup` (ADR 0027): the step runner, the prompts and their defaults, the single-writer bind of the control address, the host scripts | `config`, `credentials`, `store`, `spawn`, `git`, `discord`, `control`; `audit` (the credential service's writer) |
-| `cli` | The one entry point `broodforge <command>`; `serve` runs the bot, everything else is a client of `control` | `control`; and, the exceptions `.claude/rules/go.md` defers to, every component a standalone or `(file)` subcommand lives in: `engine`, `config` and `hook` (`engine run\|record`, `config check\|show`, `hook pre-tool-use\|post-tool-use\|try\|cases`); `store`, `audit`, `backup` and `credentials` (the `(file)` commands, the read commands' fallback to the store file, `credential init`, the bot's handlers); `spawn` (`spawn preflight`; the backend the standalone engine commands start); `session` (`serve` builds the service and serves it); `discord` (`serve`'s adapter, the standalone `discord render`, `setup`'s Discord client and its scripted fake `BROODFORGE_SETUP_FAKE_DISCORD`); `git` and `policy` (the worktree handlers, the hidden `git-askpass`, `git-commit-msg` and `git-pre-push`); `workflow` (`workflow render\|probe`, the handoff's copy path, `serve`'s copy and probe at session start); `setup` (the `setup` command) |
+| `cli` | The one entry point `broodforge <command>`; `serve` runs the bot, everything else is a client of `control` | `control`; and, the exceptions `.claude/rules/go.md` defers to, every component a standalone or `(file)` subcommand lives in: `engine`, `config` and `hook` (`engine run\|record`, `config check\|show`, `hook pre-tool-use\|post-tool-use\|try\|cases`); `store`, `audit`, `backup` and `credentials` (the `(file)` commands, the read commands' fallback to the store file, `credential init`, the bot's handlers); `spawn` (`spawn preflight`; the backend the standalone engine commands start; `credential login`'s sign-in child, which takes the caller's terminal); `session` (`serve` builds the service and serves it); `discord` (`serve`'s adapter, the standalone `discord render`, `setup`'s Discord client and its scripted fake `BROODFORGE_SETUP_FAKE_DISCORD`); `git` and `policy` (the worktree handlers, the hidden `git-askpass`, `git-commit-msg` and `git-pre-push`); `workflow` (`workflow render\|probe`, the handoff's copy path, `serve`'s copy and probe at session start); `setup` (the `setup` command) |
 
 `SessionService` is the boundary N-11 names: `start`, `submit`, `answer`, `setMode`, `interrupt`, `end`, `invite`, `status`,
 `subscribe(sessionId)`. The Discord adapter and the control socket call the same methods and read the same `SessionEvent` stream; a
@@ -46,7 +46,7 @@ flow (R-03). Inviting: 04.
 
 Credential status (`usable`, `needs-login`, `removed`) is the store's record and nothing else:
 a subscription credential is created `needs-login`; an auth error in a `result` sets it;
-`credential login <id> --done` on the host, or the relay's success, clears it; an API key is
+`credential login <id>` on the host (its own confirmed exit 0, or `--done`), or the relay's success, clears it; an API key is
 never `needs-login` (a rejected key is replaced). The bot never reads a config directory to infer it. A session start naming a credential not `usable` is refused (R-41).
 
 ## Data flow for one turn
@@ -214,7 +214,7 @@ created under, `venue.endedCategory` the one an ended session's channel moves to
 `dry-run`; `engine.fakeFixtures` is the `fake`'s fixture directory. The panel message id is recorded per project channel
 in the store when `panel post <channel id>` runs: a project has several channels, and the bot never writes the owner's
 config files (ADR 0021). `credentials.keyFile` names the store key (ADR 0022; the default per host and the
-`BROODFORGE_KEY_FILE` override are the ADR's). `engine.version` must equal the version parsed from the binary's
+`BROODFORGE_KEY_FILE` override are the ADR's). `relay.loginByDirectMessage` is `false` unless a person edits it: no command or setup step sets it, the bot reads it at each `/credential login`, a reload switches it (to `false`: the logins in flight are cancelled), `config.Import` never carries it, and the bot warns while it is on; read `05-debug-interface-credentials.md` (The relay key and Claude's terms) before setting it. `engine.version` must equal the version parsed from the binary's
 `--version` output (the leading dotted number of `2.1.296 (Claude Code)`), else a refusal naming both. A channel id in
 two project files is a `config check` error (R-07). Every credential id named must exist (ADR 0021).
 
@@ -253,7 +253,7 @@ leftover engines with the unit; on Windows the bot sits in a kill-on-close job o
 ends them (ADR 0023). The next start records those turns interrupted.
 
 Shutdown (`SIGTERM`, Ctrl-C, or `stop` over the control socket): stop accepting messages and clicks,
-interrupt every running turn through the spawn backend, mark every open session interrupted (R-17;
+interrupt every running turn through the spawn backend, end every relayed login (its child killed), mark every open session interrupted (R-17;
 R-18 is later; `end` still runs the handoff, no new turns), post the interrupted notice where the
 gateway allows, close the store, exit 0. After thirty seconds: exit 1, open sessions listed on stderr, reconciliation covers them at the next start.
 

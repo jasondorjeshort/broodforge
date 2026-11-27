@@ -13,8 +13,8 @@ diff before committing it; a golden line that changes for any reason but the pas
 
 Implements: `03-architecture.md` (The engine adapter: the `rate-limit` kind of `EngineEvent`, the
 stream subset); ADR 0020 Amendments 2026-10-30 (the meter beside the token record); ADR 0021
-Amendments 2026-10-30 (`credential_meter`); `05-debug-interface.md` (Credentials: `credential show`'s
-`meter`; Usage and audit queries: the `meter` line of `usage --credential`). Files [no-check: the
+Amendments 2026-10-30 (`credential_meter`); `05-debug-interface-credentials.md` (Credentials: `credential show`'s
+`meter`) and `05-debug-interface.md` (Usage and audit queries: the `meter` line of `usage --credential`). Files [no-check: the
 migration is created by this pass]: `internal/engine/events.go` (`KindRateLimit` `"rate-limit"`;
 `RateLimitEvent{Status, RateLimitType string; FiveHour, SevenDay Window; OverageStatus string;
 IsUsingOverage bool}` and `Window{Utilization float64; ResetsAt int64}`; `MarshalJSON`'s case, the

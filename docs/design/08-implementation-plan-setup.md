@@ -237,7 +237,7 @@ the first instance (the owner's `stop`). Depends on: P22.
 ## P25. `setup login` (small; owner sees the browser step)
 
 Implements: ADR 0027 (Decision 5, `setup login`; 8: until the relay exists); the companion (`setup login`);
-`05-debug-interface.md` (Credentials: `credential login <id> --done`). Files [no-check: new code]:
+`05-debug-interface-credentials.md` (Credentials: `credential login <id> --done`). Files [no-check: new code]:
 `internal/setup/login.go` (`setup login <credential id> [--print]`: `needs-elevation` first; the credential
 read from the store file for its kind, `bad-kind` unless `subscription`; Windows: rotate the password and
 re-register the tasks as P23's service does, then `Start-Process -Credential -LoadUserProfile -Wait` running
@@ -295,6 +295,6 @@ Depends on: P25, P14's droplet rows; the VM.
 | `setup login` (Windows; `--print` and `--done` on every host) | P25 |
 | `setup host`, `setup service`, `setup login` (Linux) | P26 |
 
-Not planned here: the direct-message login relay (P48 of `08-implementation-plan-setup-guided.md` is the host form), a
+Not planned here: the direct-message login relay (P51 of `08-implementation-plan-credential-login.md`; P48 of `08-implementation-plan-setup-guided.md` is the host form), a
 release of the binary (the build row stays in every count), the engine's sandbox on Windows (ADR 0022's
 trigger).
