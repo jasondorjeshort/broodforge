@@ -104,7 +104,7 @@ func TestPractice(t *testing.T) {
 		if err != nil || !strings.Contains(out.String(), "ok  project  "+g.root+"/projects/practice  main\n") {
 			t.Fatalf("setup: %v\n%s", err, out.String())
 		}
-		if !strings.Contains(prompts.String(), " [practice] ") {
+		if !strings.Contains(prompts.String(), "Repository [practice]: ") {
 			t.Errorf("the question does not show its default:\n%s", prompts.String())
 		}
 	})

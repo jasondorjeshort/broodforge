@@ -10,8 +10,10 @@ package setup
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -114,6 +116,18 @@ type Options struct {
 	// DryRun is --discord dry-run (decisions/0027-setup-commands.md, The dry-run form): the five
 	// Discord steps call nothing and write the development placeholders; Env.Discord is unused.
 	DryRun bool
+	// Guided is --guided (decisions/0027-setup-guided.md, The guided run): the questions are
+	// asked and answered from stdin though it is no terminal, a hidden answer read plain. A run
+	// on a terminal without --yes is guided without it.
+	Guided bool
+	// The picks' flags (decisions/0027-setup-guided.md, The picks): the project channel, the
+	// notice channel, the sessions and the ended-sessions categories, the role, each an id in
+	// the guild, taken for a key that has no id yet.
+	ProjectChannel string
+	NoticeChannel  string
+	Category       string
+	EndedCategory  string
+	RoleID         string
 }
 
 // Echo is one line of a command the check step runs in process (config check, spawn
@@ -170,6 +184,9 @@ type Env struct {
 	// TempDir is the OS temporary directory a live root may not be inside (decisions/
 	// 0027-setup-guided.md, The guided run); nil is os.TempDir.
 	TempDir func() string
+	// Home is the home directory a leading ~ of a path flag or answer names; nil is
+	// os.UserHomeDir.
+	Home func() (string, error)
 }
 
 // pollEvery is how often a waiting fix is tried again.
@@ -181,6 +198,9 @@ const pollEvery = 2 * time.Second
 func Run(ctx context.Context, o Options, env Env) error {
 	if env.Clock == nil {
 		env.Clock = RealClock
+	}
+	if env.Home == nil {
+		env.Home = os.UserHomeDir
 	}
 	if o.DryRun {
 		// dry-run wins over a scripted Discord: nothing Discord is called.
@@ -194,9 +214,36 @@ func Run(ctx context.Context, o Options, env Env) error {
 		}
 		steps = steps[i : i+1]
 	}
+	// A leading ~ names the home directory in every shell, PowerShell's and cmd's too, which
+	// pass it on as written.
+	o.Root, o.Repo, o.From = expandHome(o.Root, env.Home), expandHome(o.Repo, env.Home), expandHome(o.From, env.Home)
+	// A ~ left over (~user/x, or no home folder known) names no folder: refused, never made as a
+	// folder named ~... . --root's is the root step's refusal (rootRefusal).
+	for _, f := range []struct{ flag, v string }{{"repo", o.Repo}, {"from", o.From}} {
+		if tildeLeft(f.v) {
+			return control.NewError("bad-args", "--"+f.flag+" "+f.v+": "+fmt.Sprintf(recordTilde, "it"))
+		}
+	}
 	s := &State{opt: o, env: env, check: o.Check, alone: o.Step != "", log: &runLog{clock: env.Clock},
-		prompt: &prompter{in: newLineReader(env.Stdin), out: env.Stderr, tty: env.TTY, yes: o.Yes, echoOff: env.EchoOff}}
+		guided: o.Guided || env.TTY && !o.Yes, current: "root"}
+	p := &prompter{ctx: ctx, in: newLineReader(env.Stdin), out: env.Stderr, tty: env.TTY || o.Guided, yes: o.Yes}
+	if env.TTY {
+		p.echoOff = env.EchoOff // --guided off a terminal reads a hidden answer plain
+	}
+	s.prompt = p
 	defer s.log.close()
+	err := s.runAll(ctx, steps)
+	if err != nil && ctx.Err() != nil {
+		err = control.NewError(CodeStopped, "Ctrl-C at the "+s.current+" step")
+	}
+	s.log.refusal(err)
+	return s.after(err)
+}
+
+// runAll is the run once the steps are chosen: the export read, the root and instance resolved,
+// the root's refusals, the bind and the log, then the steps.
+func (s *State) runAll(ctx context.Context, steps []Step) error {
+	o, env := s.opt, s.env
 	if o.From != "" {
 		if err := s.readExport(); err != nil {
 			return err
@@ -205,10 +252,15 @@ func Run(ctx context.Context, o Options, env Env) error {
 	if err := s.resolve(); err != nil {
 		return err
 	}
-	if msg := s.tempRoot(); msg != "" && !s.check {
+	if msg, text := s.rootRefusal(); msg != "" && !s.check {
 		// Refused before the bind, which makes data/ on a Unix host: nothing is made or logged.
 		if err := s.emit(fix("root", msg)); err != nil {
 			return err
+		}
+		if s.proseOn() {
+			// Its own text, not S0.failed, which would name a log this run never opened.
+			s.sayWrapped(text)
+			s.covered = true
 		}
 		return refused("root", msg)
 	}
@@ -250,15 +302,111 @@ func Run(ctx context.Context, o Options, env Env) error {
 		}
 		if s.from != nil {
 			if err := s.importExport(); err != nil {
-				s.log.refusal(err)
 				return err
 			}
 		}
 	}
 	defer s.close()
-	err := s.run(ctx, steps)
-	s.log.refusal(err)
-	return err
+	return s.run(ctx, steps)
+}
+
+// guidedError is a guided run's refusal with the text printed after its error line: S0.stopped
+// after Ctrl-C, S0.failed after a refusal no text of the step covered.
+type guidedError struct {
+	err  *control.Error
+	text string
+}
+
+func (e *guidedError) Error() string { return e.err.Error() }
+func (e *guidedError) Unwrap() error { return e.err }
+
+// AfterError is the text a guided run prints after err's `error:` line (S0.stopped, S0.failed),
+// "" for none; the CLI prints it, since the error line is its own.
+func AfterError(err error) string {
+	var ge *guidedError
+	if errors.As(err, &ge) {
+		return ge.text
+	}
+	return ""
+}
+
+// after gives a guided run's refusal its closing text: S0.stopped after Ctrl-C; S0.failed for
+// any other refusal but a question stdin ended at (needs-input-*) or one a step's own text
+// explained already.
+func (s *State) after(err error) error {
+	if err == nil || !s.proseOn() {
+		return err
+	}
+	var ce *control.Error
+	if !asControl(err, &ce) {
+		ce = control.NewError(control.CodeInternal, err.Error())
+	}
+	switch {
+	case ce.Code == CodeStopped:
+		return &guidedError{ce, textStopped}
+	case strings.HasPrefix(ce.Code, "needs-input-") || s.covered || s.log.f == nil:
+		// No S0.failed for a question stdin ended at, a refusal its step's text explained, or a
+		// run refused before it opened the log S0.failed would name (at the bind, before it).
+		return err
+	}
+	return &guidedError{ce, wrap(fmt.Sprintf(textFailed, stepNumber(s.current), strings.TrimSuffix(ce.Message, "."), logPath(s.root)))}
+}
+
+// stepNumbers are 04's step numbers by step name; a step without one counts as the one before.
+var stepNumbers = map[string]int{"root": 1, "config": 2, "key": 3, "engine": 4, "token": 5, "application": 5,
+	"guild": 6, "channels": 7, "role": 8, "git-credential": 9, "project": 9, "defaults": 9, "check": 10, "next": 10}
+
+func stepNumber(step string) int {
+	if n, ok := stepNumbers[step]; ok {
+		return n
+	}
+	return 1
+}
+
+// proseOn reports whether this run prints 04's prose and step titles on stderr: guided, live
+// (no prose under --discord dry-run), not --check, not --json (whose stderr is the wire object).
+func (s *State) proseOn() bool {
+	return s.guided && !s.check && !s.opt.DryRun && !s.opt.JSON && s.env.Stderr != nil
+}
+
+// say prints a fenced text of 04 as it is written; sayWrapped a paragraph text, wrapped.
+func (s *State) say(text string) {
+	if s.proseOn() {
+		fmt.Fprintln(s.env.Stderr, text)
+	}
+}
+
+func (s *State) sayWrapped(text string) { s.say(wrap(text)) }
+
+// title opens step n's prose, once per run: S0.intro before the run's first title, then a blank
+// line, `Step <n> of <N>. <title>` and a blank line. A step whose record is skip never calls it,
+// so a rerun on a finished root prints records alone.
+func (s *State) title(n int) {
+	if !s.proseOn() || s.titled[n] {
+		return
+	}
+	if s.titled == nil {
+		s.titled = map[int]bool{}
+		fmt.Fprintln(s.env.Stderr, textIntro)
+	}
+	s.titled[n] = true
+	fmt.Fprintf(s.env.Stderr, "\n"+textTitle+"\n\n", n, s.totalSteps(), stepTitles[n])
+}
+
+// totalSteps is 04's <N>: 12 on a same-account root, whose guided run goes on into the sign-in,
+// 11 elsewhere.
+func (s *State) totalSteps() int {
+	backend := s.instanceTemplate().String("spawn", "backend")
+	if s.root == "" {
+		return 12 // not resolved yet: the template's backend, same-account
+	}
+	if inst, err := s.instanceDoc(); err == nil && inst != nil && inst.Has("spawn", "backend") {
+		backend = inst.String("spawn", "backend")
+	}
+	if backend == "" || backend == config.BackendSameAccount {
+		return 12
+	}
+	return 11
 }
 
 // StepNames is every step's name, in order.
@@ -285,6 +433,7 @@ func (s *State) run(ctx context.Context, steps []Step) error {
 }
 
 func (s *State) runStep(ctx context.Context, st Step) error {
+	s.current = st.Name
 	line, err := st.Run(ctx, s)
 	if err != nil {
 		var ce *control.Error

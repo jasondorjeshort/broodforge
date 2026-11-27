@@ -232,6 +232,9 @@ func stepToken(ctx context.Context, s *State) (Line, error) {
 // terminal a refused token is asked again; off one it is read from stdin once, with --yes only.
 func (s *State) newToken(ctx context.Context, inst *config.Doc, old string, ask bool) (Line, error) {
 	const step = "token"
+	if s.proseOn() && s.asking() && s.heldToken == "" {
+		return s.guidedToken(ctx, inst, old, ask)
+	}
 	tty := s.prompt.tty && !s.opt.Yes
 	var portal Line
 	if old == "" {
@@ -249,7 +252,7 @@ func (s *State) newToken(ctx context.Context, inst *config.Doc, old string, ask 
 			// A token Discord did not answer for, held while the poll asks again.
 			value = s.heldToken
 		case tty:
-			v, err := s.prompt.Hidden(textToken)
+			v, err := s.prompt.Hidden(step, textToken)
 			if err != nil {
 				return Line{}, err
 			}
@@ -284,38 +287,47 @@ func (s *State) newToken(ctx context.Context, inst *config.Doc, old string, ask 
 			return noAnswer(step, verr), nil
 		}
 		s.heldToken = ""
-		svc, err := s.service()
-		if err != nil {
-			return Line{}, err
-		}
-		rec, err := svc.AddInstance(credentials.KindBotToken, "bot", []byte(value))
-		if err != nil {
-			return Line{}, toControl(err)
-		}
-		if ask {
-			yes, err := s.replace(step, old, rec.ID)
-			if err != nil || !yes {
-				_, _ = svc.Remove(rec.ID)
-				if err != nil {
-					return Line{}, err
-				}
-				return skip(step, "kept "+old), nil
-			}
-		}
-		if err := s.writeInstance(inst, config.RawValue(rec.ID), "discord", "botCredentialId"); err != nil {
-			_, _ = svc.Remove(rec.ID)
-			return Line{}, err
-		}
-		s.markWrote(step)
-		detail := rec.ID
-		if old != "" && usable(s.st, old) {
-			if _, err := svc.Remove(old); err != nil {
-				return Line{}, toControl(err)
-			}
-			detail += "; " + old + " removed"
-		}
-		return ok(step, detail), nil
+		l, _, err := s.storeToken(inst, old, ask, value)
+		return l, err
 	}
+}
+
+// storeToken stores a token Discord accepted as the instance's bot-token credential and points
+// discord.botCredentialId at it, old removed after (ask: `setup token`'s old and new records and
+// question first); it returns the step's line and the new credential id ("" when kept).
+func (s *State) storeToken(inst *config.Doc, old string, ask bool, value string) (Line, string, error) {
+	const step = "token"
+	svc, err := s.service()
+	if err != nil {
+		return Line{}, "", err
+	}
+	rec, err := svc.AddInstance(credentials.KindBotToken, "bot", []byte(value))
+	if err != nil {
+		return Line{}, "", toControl(err)
+	}
+	if ask {
+		yes, err := s.replace(step, old, rec.ID)
+		if err != nil || !yes {
+			_, _ = svc.Remove(rec.ID)
+			if err != nil {
+				return Line{}, "", err
+			}
+			return skip(step, "kept "+old), "", nil
+		}
+	}
+	if err := s.writeInstance(inst, config.RawValue(rec.ID), "discord", "botCredentialId"); err != nil {
+		_, _ = svc.Remove(rec.ID)
+		return Line{}, "", err
+	}
+	s.markWrote(step)
+	detail := rec.ID
+	if old != "" && usable(s.st, old) {
+		if _, err := svc.Remove(old); err != nil {
+			return Line{}, "", toControl(err)
+		}
+		detail += "; " + old + " removed"
+	}
+	return ok(step, detail), rec.ID, nil
 }
 
 // stepApplication writes discord.applicationId from the token's application and switches on
@@ -373,7 +385,13 @@ func stepApplication(ctx context.Context, s *State) (Line, error) {
 		}
 		if err := api.EnableMessageContent(ctx, app.Flags); err != nil {
 			if se, ok := discord.Refused(err); ok {
-				return waitFix(step, "Discord refused the intent switch ("+se.Reason+"); "+textIntent), nil
+				l := waitFix(step, "Discord refused the intent switch ("+se.Reason+"); "+textIntent)
+				if s.proseOn() {
+					// S3.intent in place of the plain run's note: the owner's switch, waited for.
+					s.title(5)
+					l.Note = wrap(fmt.Sprintf(textIntentOff, orDash(firstOf(app.Name, app.ID))))
+				}
+				return l, nil
 			}
 			return noAnswer(step, err), nil
 		}
@@ -391,11 +409,17 @@ func findGuild(gs []discord.SetupGuild, id string) (discord.SetupGuild, bool) {
 	return discord.SetupGuild{}, false
 }
 
-// roleAnswer is the role question's answer: --create-role, else asked once, before the invite
-// (ask), else the default yes.
-func (s *State) roleAnswer(ask bool) (bool, error) {
+// roleAnswer is the role question's answer: --create-role, else no when --role-id names the
+// role, else asked once (ask: before the invite, or guided at the role step), else the default
+// yes. Guided, 5d comes first, under step n's title; step names a refusal at the question.
+func (s *State) roleAnswer(ask bool, n int, step string) (bool, error) {
 	if s.createRole != nil {
 		return *s.createRole, nil
+	}
+	if s.opt.CreateRole == "" && s.opt.RoleID != "" {
+		// The role is the owner's: nothing to create, so the invite asks for no Manage Roles.
+		s.createRole = new(bool)
+		return false, nil
 	}
 	v := true
 	switch s.opt.CreateRole {
@@ -406,7 +430,16 @@ func (s *State) roleAnswer(ask bool) (bool, error) {
 		if !ask {
 			return true, nil
 		}
-		a, err := s.prompt.YesNo("guild", "create-role", fmt.Sprintf(textRoleAsk, s.roleName()), true)
+		if s.asking() && s.proseOn() {
+			s.title(n)
+			account, clause := s.botAccount()
+			s.say(textRoleWho + wrap(fmt.Sprintf(textRoleCareful, account, clause)) + "\n")
+		}
+		question := textRoleAsk
+		if step == "role" {
+			question = textRoleAskLater
+		}
+		a, err := s.prompt.YesNo(step, "create-role", fmt.Sprintf(question, s.roleName()), true)
 		if err != nil {
 			return false, err
 		}
@@ -464,6 +497,14 @@ func stepGuild(ctx context.Context, s *State) (Line, error) {
 		if s.check {
 			return fix(step, fmt.Sprintf("the bot is in %d servers; run setup --guild <id>", len(gs))), nil
 		}
+		if s.proseOn() && s.asking() {
+			g, l, err := s.pickGuild(ctx, api, gs)
+			if err != nil || l != nil {
+				return deref(l), err
+			}
+			pick = &g
+			break
+		}
 		if s.prompt.tty && !s.opt.Yes && s.env.Stderr != nil {
 			for _, g := range gs {
 				fmt.Fprintln(s.env.Stderr, "  "+g.ID+"  "+g.Name)
@@ -486,20 +527,25 @@ func stepGuild(ctx context.Context, s *State) (Line, error) {
 			}
 			return fix(step, "the bot is in no server; run setup for the invite link"), nil
 		}
-		manage, err := s.roleAnswer(true)
+		manage, err := s.roleAnswer(true, 6, step)
 		if err != nil {
 			return Line{}, err
 		}
 		appID := inst.String("discord", "applicationId")
-		if appID == "" {
-			app, err := api.Application(ctx)
-			if err != nil {
+		var app discord.SetupApp
+		if appID == "" || s.proseOn() {
+			if app, err = api.Application(ctx); err != nil {
 				return discordFail(step, "the application", err)
 			}
 			appID = app.ID
 		}
-		l := waitFix(step, textInvite+discord.InviteURL(appID, manage, want))
+		link := discord.InviteURL(appID, manage, want)
+		l := waitFix(step, textInvite+link)
 		l.Note = textWaitJoin
+		if s.proseOn() {
+			s.title(6)
+			l.Note = s.noneText(app, link, manage)
+		}
 		return l, nil
 	}
 	if s.check {
@@ -668,6 +714,15 @@ func stepChannels(ctx context.Context, s *State) (Line, error) {
 			sl.old, sl.have = sl.have, ""
 		}
 	}
+	// The picks' flags take a slot that has no id yet, before the search by name (decisions/
+	// 0027-setup-guided.md, The picks).
+	picks := []pickSlot{{lobby, useLobby, "project-channel", s.opt.ProjectChannel, notice}, {notice, useNotice, "notice-channel", s.opt.NoticeChannel, lobby},
+		{cat, useSessions, "category", s.opt.Category, ended}, {ended, useEnded, "ended-category", s.opt.EndedCategory, cat}}
+	if !s.check {
+		if l, err := s.channelFlags(ctx, api, guild, picks); err != nil || l != nil {
+			return deref(l), err
+		}
+	}
 	// Ended sessions last. When it is the only slot missing (a project set up before it existed)
 	// it is created without the question, whose default no would stop the upgrade; an explicit
 	// --channels no still stops it.
@@ -692,14 +747,39 @@ func stepChannels(ctx context.Context, s *State) (Line, error) {
 	if s.check && (len(missing) > 0 || len(placeholders) > 0 || slices.ContainsFunc(slots, func(sl *slot) bool { return sl.set })) {
 		return fix(step, "the channels are not configured; run setup"), nil
 	}
+	// One channel or category for two slots, set by a flag or found by name in this run: refused
+	// (an id kept from an earlier run is the owner's, left as it is).
+	if msg := sameSlots(lobby, notice, cat, ended); msg != "" {
+		return fix(step, msg), refused(step, msg)
+	}
 	if len(missing) > 0 {
 		create := true
 		if len(chans) > 0 && (ask || s.opt.Channels == "no") {
+			if s.channelsYes == nil && s.asking() && s.proseOn() {
+				// S5.what, then the approved question, or with --channels no the picks
+				s.title(7)
+				s.say(textChannelsWhat + "\n")
+			}
 			if create, err = s.channelsAnswer(id); err != nil {
 				return Line{}, err
 			}
+		} else if len(chans) == 0 && s.proseOn() {
+			s.title(7)
+			s.say(textChannelsWhat + "\n")
+			s.sayWrapped(fmt.Sprintf(textChannelsMakes, id, id))
 		}
-		if !create {
+		switch {
+		case !create && s.proseOn() && s.asking():
+			// Guided, the no is followed by the picks (S5.picks), one per slot still missing.
+			if l, err := s.pickChannels(ctx, api, guild, picks); err != nil || l != nil {
+				return deref(l), err
+			}
+			if msg := sameSlots(lobby, notice, cat, ended); msg != "" {
+				return fix(step, msg), refused(step, msg)
+			}
+		case !create && slices.ContainsFunc(picks, func(p pickSlot) bool { return p.id != "" }):
+			return waitFix(step, waitByName(slots)), nil
+		case !create:
 			return waitFix(step, fmt.Sprintf(textChannelsWait, id, id)), nil
 		}
 		for _, sl := range slots {
@@ -892,20 +972,42 @@ func stepRole(ctx context.Context, s *State) (Line, error) {
 		return discordFail(step, "the bot in guild "+guild, err)
 	}
 	manage := bot.Permissions&discord.PermManageRoles != 0
-	if role == nil {
-		if r, ok := findRole(roles, func(r discord.SetupRole) bool { return strings.EqualFold(r.Name, name) }); ok {
+	picked := false // a role the owner picked or named by --role-id: given to nobody
+	fresh := role == nil
+	if fresh && s.opt.RoleID != "" && !s.check {
+		r, l, err := s.roleFlag(ctx, api, guild, roles)
+		if err != nil || l != nil {
+			return deref(l), err
+		}
+		role, picked = &r, true
+	}
+	if fresh {
+		if role != nil {
+			// --role-id's role
+		} else if r, ok := findRole(roles, func(r discord.SetupRole) bool { return strings.EqualFold(r.Name, name) }); ok {
 			role = &r
 		} else {
 			if s.check {
 				return fix(step, "no role "+name+" in guild "+guild+"; run setup"), nil
 			}
-			yes, err := s.roleAnswer(false)
+			// Guided, the question is asked here when the guild step did not ask it (the bot
+			// was in the server already).
+			yes, err := s.roleAnswer(s.asking() && s.proseOn(), 8, step)
 			if err != nil {
 				return Line{}, err
 			}
-			if !yes || !manage {
+			switch {
+			case !yes && s.asking() && s.proseOn():
+				r, l, err := s.pickRole(ctx, api, guild, roles)
+				if err != nil || l != nil {
+					return deref(l), err
+				}
+				role, picked = &r, true
+			case !yes || !manage:
 				return waitFix(step, fmt.Sprintf(textRoleNo, name)), nil
 			}
+		}
+		if role == nil {
 			r, err := api.CreateRole(ctx, guild, name)
 			if err != nil {
 				if se, ok := discord.Refused(err); ok {
@@ -931,6 +1033,24 @@ func stepRole(ctx context.Context, s *State) (Line, error) {
 			return Line{}, err
 		}
 		s.markWrote(step)
+		if picked {
+			s.sayWrapped(textRoleHold)
+		}
+	}
+	// The role setup makes or finds by its name goes to the server's owner; a role the owner
+	// picked (this run, or configured under another name) is given to nobody (decisions/
+	// 0027-setup-guided.md, The picks), so it is named without a holder.
+	if picked || !strings.EqualFold(role.Name, name) {
+		if err := s.goLive(inst); err != nil {
+			return Line{}, err
+		}
+		switch {
+		case bot.Administrator:
+			return waitFix(step, textRoleAdmin), nil
+		case manage:
+			return waitFix(step, textRoleRemove), nil
+		}
+		return s.passed(step, role.Name+"  "+role.ID+s.liveNote), nil
 	}
 	g, err := api.Guild(ctx, guild)
 	if err != nil {

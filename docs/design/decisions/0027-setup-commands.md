@@ -170,6 +170,7 @@ Each is one stderr line `error: <code>: <message>`, exit 1 (`--json`: the wire e
 |---|---|---|
 | `running` | `a bot answers at <address>; stop it with broodforge stop in this shell (every open session is interrupted) or use setup --check` | the owner, `broodforge stop` from the same shell: the PC's elevated PowerShell, a shell as `broodforge` on Linux; never for `--check` |
 | `setup-running` | `another setup holds <address>; finish it or press Ctrl-C there` | the owner, in that terminal |
+| `stopped` | `Ctrl-C at the <step> step` (2026-11-27; a guided run prints 04's `S0.stopped` after the line) | a rerun, which goes on by the rerun rule |
 | `needs-input-<step>` | `pass --<flag>` | a flag, or an interactive run |
 | `mismatch-<step>` | `config has <X>, found <Y>; run setup <step> to replace it` | `setup <step>` with the bot stopped: from the elevated PowerShell on the PC (relaunched as `broodforge`, below), `sudo -u broodforge` on Linux |
 | `refused-<step>` | `<Discord's reason>; <the portal or server setting>` | the owner in the portal or server, then a rerun; a refusal a rerun can lift is a `fix` line and a poll instead, never this code; a non-waiting `fix` in a normal run also becomes `refused-<step>`, carrying the fix's own detail (`internal/setup/setup.go`) |
@@ -284,3 +285,11 @@ application per instance). State and secrets stay 0021's backup and restore.
   `check` and `start`, the two-word `setup boot`, `serve --restart`. New flags there: `--boot` on `setup`;
   `--status`, `--remove`, `--print`, `--register`, `--by`, `--elevate` on `setup boot`; `--restart`,
   `--restart-delay` on `serve`. New codes there: `refused-boot`, `mismatch-boot`; `needs-elevation` is reused.
+- 2026-11-27 (P45's review): a new code, `stopped`, in the table above. A first Ctrl-C no longer kills the
+  process: it ends the run through its context, so the prompt or the poll it waits in returns, the control
+  address is released and `data/setup.log` is closed, and the run ends `error: stopped: Ctrl-C at the <step>
+  step`, exit 1, logged as any refusal is; a file being written is the old one or the new
+  (`0027-setup-guided.md`, The guided run). A second Ctrl-C is the host's own and ends the process. Also
+  there, of the same day: the `root` step's refusal of a root or key file inside a git working tree, on
+  every form, and the leading `~` of a path flag or answer read as the home directory, with its two
+  refusals; `refused-root` and `bad-args` are reused.

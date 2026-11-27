@@ -26,7 +26,30 @@ mean printing a Windows-only form), but working smoothly in both is best. The sm
 and no environment prefix in any printed command (a Broodforge subcommand sets the variable itself). If one shell
 must be required, Git Bash: the engine on Windows needs it installed anyway, and its syntax is Linux's.
 
-## Open
+## Setup's half: done (P45, 2026-11-27)
 
-- The quoting rule for a path with a space that works in all three shells.
-- Repro: run `setup` on a fresh root in Git Bash and paste its closing line.
+`setup.HostCommand` (`internal/setup/steps.go`), the prefix of every host command setup prints and of the
+bot's Discord replies, now gives the binary and `--root` with forward slashes (`TestHostCommand`; P49's
+plan takes it as a precondition).
+
+The quoting rule, settled: a path is double-quoted only when it holds a space. No one form opens with a
+quoted path and runs in all three shells: Git Bash and cmd run `"C:/Program Files/x.exe" args` as written,
+while PowerShell reads a line that opens with a quoted string as a string and needs `& ` before it, which
+bash and cmd refuse. So a command printed on a line of its own whose program path is quoted is followed by
+04's `S11.space` ("In PowerShell, type & and a space before that line."), as the boot start's texts already
+do; a command inside a sentence (a record, `S1.repo-clone`) is printed with the same quoting and no hint. The
+default root under `%ProgramData%` holds no space; a home folder can (a user name with a space in it), and a
+binary under `C:/Program Files/` does, and then the quotes and the PowerShell note apply.
+
+Beside this half, the same pass made setup refuse a root or key file inside a git working tree (the deleted
+tilde idea's second part). That check walks the path as written and again with its links resolved, and counts
+the root as inside when either walk meets a `.git`. So a root reached through a junction that sits in a checkout
+but points outside it is refused: the folder shows inside the checkout to everyone working there and to tools
+that follow links, and the cost of erring that way is only naming another folder.
+
+## Open: the bot's half
+
+- The `/credential add` reply in `internal/discord/`: its login command keeps the bash-only
+  `CLAUDE_CONFIG_DIR=<dir> <claude> auth login` prefix, "not recognized" in PowerShell. Give both forms, or a
+  `broodforge credential login <id>` that sets the variable itself (the owner's smooth route above).
+- Repro: `/credential add` on a dev-live root, paste the reply's command into PowerShell and Git Bash.

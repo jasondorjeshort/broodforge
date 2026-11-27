@@ -7,8 +7,9 @@ rule per key, the refusal table and the owner's texts are there and are not repe
 ## `broodforge setup`
 
 Drive. `broodforge setup [<step>] [--root <path>] [--instance <name>] [--repo <url>] [--project
-<id>] [--guild <id>] [--channels yes|no] [--create-role yes|no] [--role <name>] [--from <export>]
-[--discord live|dry-run] [--check] [--yes] [--wait <seconds>] [--json]` runs the steps in the companion's order (`root`,
+<id>] [--guild <id>] [--channels yes|no] [--project-channel <id>] [--notice-channel <id>] [--category
+<id>] [--ended-category <id>] [--create-role yes|no] [--role <name>] [--role-id <id>] [--from <export>]
+[--discord live|dry-run] [--guided] [--check] [--yes] [--wait <seconds>] [--json]` runs the steps in the companion's order (`root`,
 `config`, `key`, `engine`, `token`, `application`, `guild`, `channels`, `role`, `git-credential`,
 `project`, `defaults`, `check`, `next`), one line each: `ok  <step>  <detail>`, `skip  <step>
 <already>` or `fix  <step>  <what the owner does>`; `--json` one object each,
@@ -65,6 +66,34 @@ the next run meets the check again there; under `--check` the `project` step lea
 In `check`, one line per project whose canonical exists: `ok  check  push  <project id>  ok`, or a
 failing `push  <project id>  <git's line>` and `check-failed`; `--check` reads the credential as a
 reader (no store write, no sweep), so it still runs beside a bot.
+The guided run (`decisions/0027-setup-guided.md`, The guided run; the texts by id in `04-ux-setup.md`
+and `04-ux-setup-start-and-sign-in.md`, built in `internal/setup/text.go`): a run on a terminal without
+`--yes`, or any run with `--guided`, prints 04's prose and step titles and asks its questions on stderr,
+the records on stdout unchanged; `--guided` reads the answers from stdin though it is no terminal, one per
+line, a hidden answer read plain, and the end of stdin at a question is `needs-input-<step>`; `--guided`
+with `--yes`, `--check` or `--json` is a usage error, exit 2. Under `--discord dry-run` or `--json` no
+prose is printed. A refusal no step's text covers is followed on stderr, after its `error:` line, by
+`S0.failed` naming the step and the log; Ctrl-C ends the run `stopped` with `S0.stopped`. The picks
+(companion, The picks): the bot in several servers is a numbered list; a no to creating channels in a
+server that has some is followed by four picks (project channel, notice channel, sessions category,
+ended-sessions category) from `discord list`'s rows, an entry the bot cannot use shown with what it lacks
+and refused with `S5.perms`, `r` reading the list again; a no to creating the role by one pick among the
+roles a person can be given, which setup gives to nobody (`ok  role  <name>  <id>`, no holder). The
+flags `--project-channel`, `--notice-channel`, `--category`, `--ended-category` take a slot that has no
+id yet, before the search by name; under `--yes --channels no` the slots without one are waited for by
+name. A flag naming no such text channel or category, a session's own channel, or one the bot cannot use
+is `fix  channels  <name>: the bot has no <permissions> there` (or `... is not a text channel of
+<server>`) and `refused-channels`; `--role-id` naming a role nobody can be given is `refused-role`. A
+leading `~`, `~/` or `~\` of `--root`, `--repo`, `--from` or a typed folder or repository is the home
+directory in every shell; a `~` left over (`~user/x`, or no home known) is refused, `refused-root` for
+the root and `bad-args` otherwise, as is the home folder itself as the root, never made as a folder.
+One id for both the project and the notice channel, or for both categories, set by a flag, a pick or
+found by name in the run, is `refused-channels`. A root, or its key file, inside a git working tree is refused at the `root`
+step like the temp root: `fix  root  <root> is inside the git working tree <top>` (or `the key file
+<path> is ...`) and `refused-root`, nothing made. Every command setup prints for pasting (`next`,
+`S1.repo-clone`'s) names the binary and the root with forward slashes, double-quoted when they hold a
+space, so it runs as written in Git Bash and cmd, and in PowerShell too unless it opens with a quoted
+path, which PowerShell runs only after `& ` (04's `S11.space` says so under such a line).
 Observe. `setup --check` prints every step's line, changes nothing, binds nothing, polls nothing,
 and exits 1 with `error: check-failed: <steps>` naming the steps that printed `fix`; it is
 `(file)` and runs beside a bot. While a setup runs it holds the control address: `status` answers
@@ -110,7 +139,13 @@ refusal and a relative repository: `go test ./internal/setup -run
 'TestPractice|TestTempRoot|TestTokenHeld|TestLog|TestRepoRelative|TestEmptyCloneRefused'` and `go
 test ./internal/git -run TestPracticeCreate`. The push check: `go test ./internal/setup -run TestPushCheck` (an
 ssh stand-in that serves the clone and refuses the push: `refused-project` twice, then, allowed, the
-stored token reaching it on every check; a remote gone before `--check`: `check-failed`).
+stored token reaching it on every check; a remote gone before `--check`: `check-failed`). A guided run is
+`setup --guided` with its answers in a file on stdin, one per line (`tests/repro/setup.sh`, 5a: the
+practice repository, the token, the four picks and the role pick against a scripted server, then
+`--guided --yes` exit 2); the Go proof: `go test ./internal/setup -run
+'TestGuided|TestPractice|TestPick|TestTempRoot|TestTokenHeld|TestLog|TestTilde|TestGitTreeRoot'` (the walk
+with its texts asserted by their constants and its records equal to a `--yes` run's with the picks' flags,
+the rerun records alone, the picks' flags alone, `~`, the git working tree).
 
 Isolation. No line prints a secret: the key once, in the `key` step's line, never again; the bot
 token and the git credential are read hidden or from stdin and stored by id. One secret per

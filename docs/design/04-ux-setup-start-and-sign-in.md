@@ -10,7 +10,9 @@ to P48 (`08-implementation-plan-setup-guided.md`) and P49 (`08-implementation-pl
 
 After a yes at step 6, setup makes the role and the records say so; the approved `fix` lines (the removal of
 Manage Roles among them) are unchanged. After a no, one pick: head `Roles of <server name>:`, prompt `Role:`
-(approved 2026-11-25); `@everyone` and roles that belong to a bot or an integration are not listed.
+(approved 2026-11-25); `@everyone` and roles that belong to a bot or an integration are not listed. Asked here
+because step 6 did not ask it, the role question drops its sentence on the invite link: `Let setup create the
+role "<name>"? [Y/n]` (pending). `--role-id` answers it no, so the invite asks for no Manage Roles.
 
 | Id | Status | When | Text |
 |---|---|---|---|
@@ -19,27 +21,37 @@ Manage Roles among them) are unchanged. After a no, one pick: head `Roles of <se
 
 ## Step 9. The token for pushes, and the repository (`git-credential`, `project`)
 
-Not printed for the practice repository, which needs no token. `S1.token` (pending, new), before the approved
-prompt `Token for pushes to <repository URL> (not shown; Enter to add later with setup git-credential):`. Its
-sentence on pull requests follows the handoff's request, which sends the token; P45's coder checks on the day
-what a GitHub project without a token does at a session's end and corrects the sentence to it.
+Not printed for the practice repository. `S1.token` (approved 2026-11-27, from his notes), before the approved
+prompt `Token for pushes to <repository URL> (not shown; Enter to add later with setup git-credential):`.
 
 ```
-The bot pushes each session's branch to <repository URL>. Over https that
-needs a token: for GitHub, a fine-grained token for that repository with
-"Contents" and "Pull requests" set to "Read and write". It is stored
-encrypted, like the bot token. Over SSH, or for a folder on this computer,
-press Enter: no token is needed to push. Opening pull requests on GitHub
-needs one either way.
+The bot pushes each session's branch to <repository URL>.
+Over https that needs a token, which is stored encrypted like the bot token.
+Over SSH, or for a folder on this computer, press Enter: no token is needed
+to push. Opening pull requests on GitHub needs one either way: without it a
+session's branch is still pushed over SSH, but its pull request is not
+opened.
+
+For GitHub, make a fine-grained token for this one repository. Open
+https://github.com/settings/personal-access-tokens/new (or: your profile
+picture, "Settings", "Developer settings" at the bottom of the sidebar,
+"Personal access tokens", "Fine-grained tokens", "Generate new token"):
+  - Expiration: a year at most. GitHub allows no longer, and with a longer
+    one "Generate token" does nothing you can see.
+  - Repository access: "Only select repositories", then this repository.
+  - Permissions: "Contents" and "Pull requests", both "Read and write".
+    GitHub adds "Metadata" (read-only) by itself. Add "Workflows" only if
+    sessions will change files under .github/workflows/.
+  - Click "Generate token" and copy it.
 ```
 
-After the clone and the push check, `S1.repo-ok` (pending): its first line, then one second line.
+After the clone and the push check, `S1.repo-ok` (approved 2026-11-26): its first line, then one second line.
 
 ```
 Repository: <name>, branch <default branch>, from <origin>.
 ```
 
-| Case | Second line (pending) |
+| Case | Second line (approved 2026-11-26) |
 |---|---|
 | the practice repository | `Each session's branch appears there as broodforge/<instance>/<session>; nothing leaves this computer.` (the first line reads `Repository: the practice repository, <root>/projects/practice.git.`) |
 | a folder | `Each session's branch appears in that folder's repository as broodforge/<instance>/<session>; nothing is pushed further.` |
@@ -50,10 +62,10 @@ A refusal ends the run with its `fix` line and `refused-project`; the next run c
 
 | Id | Status | When | Text |
 |---|---|---|---|
-| `S1.repo-clone` | pending | the clone fails | `Could not clone <what was named>: <git's line>. The bot runs git without asking anything. A private repository over https needs a token: run  <binary> --root <root> setup git-credential  and then the setup again.` |
+| `S1.repo-clone` | approved 2026-11-26 | the clone fails | `Could not clone <what was named>: <git's line>. The bot runs git without asking anything. A private repository over https needs a token: run  <binary> --root <root> setup git-credential  and then the setup again.` |
 | `S1.repo-empty` | approved 2026-11-25 | the clone has no branch with a commit | `<name> has no commit on a branch yet; a session needs one to start from.` |
-| `S1.repo-push` | pending | the push check is refused and the remote is not an https address | `The bot cannot push to <origin>: <git's line>. Give this computer's account write access (for GitHub over SSH: its key must be allowed to push), then run the setup again.` |
-| `S1.repo-push-https` | pending | the same refusal on an https address | `The bot cannot push to <origin>: <git's line>. Over https the bot uses only the token you gave the setup, never a password saved on this computer. Add or replace the token: run  <binary> --root <root> setup git-credential  and then the setup again.` |
+| `S1.repo-push` | approved 2026-11-26 | the push check is refused and the remote is not an https address | `The bot cannot push to <origin>: <git's line>. Give this computer's account write access (for GitHub over SSH: its key must be allowed to push), then run the setup again.` |
+| `S1.repo-push-https` | approved 2026-11-26 | the same refusal on an https address | `The bot cannot push to <origin>: <git's line>. Over https the bot uses only the token you gave the setup, never a password saved on this computer. Add or replace the token: run  <binary> --root <root> setup git-credential  and then the setup again.` |
 | `S1.repo-ssh` | approved 2026-11-25 | after `S1.repo-clone` or `S1.repo-push`, when the address is an SSH one | `Over SSH the bot cannot be asked anything: the key must work without a passphrase being typed (an ssh agent holds it), and the host must already be known to this account. To accept a host's key once, run:  ssh -T git@<host>` |
 
 ## Step 10. Check (`check`)
@@ -126,7 +138,7 @@ starts. To have it start with the computer, an administrator runs once:
 
 The start itself has no question (the owner, 2026-11-25: the bot is always started in the background at the
 end; `--start no` is for scripts); after a yes above it is started through the boot start and `S9.task`
-follows. `S9.live` (pending), after the `ok  start` record, when setup started the bot itself:
+follows. `S9.live` (approved 2026-11-26), after the `ok  start` record, when setup started the bot itself:
 
 ```
 The bot is live: "<bot name>" shows online in <server name>.
@@ -139,7 +151,7 @@ It runs in the background and keeps running after you close this window,
 until this computer restarts or you stop it.
 ```
 
-`S9.held` (pending, new), in place of `S9.live`'s last paragraph when the window's job would not let the
+`S9.held` (approved 2026-11-26), in place of `S9.live`'s last paragraph when the window's job would not let the
 bot go (the `S9.job` warning is printed with it), since the bot may then end with the window:
 
 ```
@@ -148,7 +160,7 @@ This window may be holding it: if the bot stops when you close the window,
 start it again from a window you keep open.
 ```
 
-`S9.task` (pending, new), in place of `S9.live`'s last two paragraphs when an installed task or unit started it:
+`S9.task` (approved 2026-11-26), in place of `S9.live`'s last two paragraphs when an installed task or unit started it:
 
 ```
   Stop it:         <binary> --root <root> stop
@@ -160,8 +172,8 @@ restarts.
 
 | Id | Status | When | Text |
 |---|---|---|---|
-| `S9.failed` | pending (the path) | the bot exits, or is not serving when the wait runs out (60 s to a first answer, 180 s overall), after the `fix  start` line | `The bot did not start: <the error line>. Its output is in <root>/data/serve.out.log.` |
-| `S9.job` | pending, new | the window's job refused to let the bot go; a `warning:` line on stderr | `this window's job holds the bot; closing the window may end it` |
+| `S9.failed` | approved 2026-11-26 | the bot exits, or is not serving when the wait runs out (60 s to a first answer, 180 s overall), after the `fix  start` line | `The bot did not start: <the error line>. Its output is in <root>/data/serve.out.log.` |
+| `S9.job` | approved 2026-11-26 | the window's job refused to let the bot go; a `warning:` line on stderr | `this window's job holds the bot; closing the window may end it` |
 
 Then the `next` record, with the approved closing text "the bot is running. In Discord: /register, then
 /credential add kind:subscription; then here: broodforge setup login <credential id>"; with `--start no`, the
@@ -222,7 +234,7 @@ If this is someone else's credential, send them the link and paste the code
 they send back.
 ```
 
-`S10.done` (pending: its last paragraph), when the person has a usable default credential:
+`S10.done` (approved 2026-11-26), when the person has a usable default credential:
 
 ```
 <git name> is ready: in #<project channel>, type /session start.
@@ -236,7 +248,7 @@ finish someone's subscription sign-in, run this while the bot is running:
   <binary> --root <root> setup login
 ```
 
-`S10.later` (pending: its commands), on a skip or on no at either question:
+`S10.later` (approved 2026-11-26), on a skip or on no at either question:
 
 ```
 Skipped. Until someone has registered and has a usable credential, nobody
@@ -261,7 +273,7 @@ is running:
 | `S10.default-kept` | another usable credential is already the default | `<git name>'s sessions keep using <other credential id>; /credential default in Discord changes that.` |
 | `S10.kept` | people who are ready already: one line each, first; the question in place of `S10.ask` | `kept (<git name>: <credential id>)` then `Take someone else through it now? [y/N]:` |
 | `S10.refused` | the bot refuses to record the sign-in or to set the default; the lists are read again | `The bot refused: <its message>. Nothing was recorded for <credential id>. Press Enter to choose again (or type s to skip):` |
-| `S10.gone` (pending: its commands) | the bot stops answering during the step | `The bot stopped answering, so this step cannot go on. Start it with  <binary> --root <root> setup start  and then run  <binary> --root <root> setup login` |
+| `S10.gone` (approved 2026-11-26) | the bot stops answering during the step | `The bot stopped answering, so this step cannot go on. Start it with  <binary> --root <root> setup start  and then run  <binary> --root <root> setup login` |
 
 ## The owner's record
 
@@ -270,15 +282,10 @@ texts approved, among them the stronger warning at the role, the first sign-in g
 panel command printed and none posted, the notice channel required
 (`../findings/2026-11-25-a-second-setup-built-on-a-stale-checkout.md` has the list and what each met here).
 
-2026-11-25, for this command, after that finding's comparison:
-
-1. Channels and role: created by name as before; picked from lists where he declines the create.
-2. The guided prose wraps this command's steps; the texts that fit stay as approved; the rewritten ones come
-   back to him.
-3. The mode is not asked: `prompt`, as ADR 0027 Decision 2 has it.
-4. The repository question's default is a practice repository.
-5. The bot is always started in the background at the end.
-6. The relay hold of ADR 0020 is lifted for the host, as he decided that day for the second design.
+2026-11-25, for this command, after that finding's comparison: channels and role created by name as before,
+picked from lists where he declines the create; the guided prose wraps this command's steps, the texts that fit
+kept as approved; the mode not asked (`prompt`, ADR 0027 Decision 2); a practice repository the repository
+question's default; the bot always started in the background at the end; ADR 0020's relay hold lifted for the host.
 
 2026-11-27, for the boot start: under his own account now, the `broodforge` account the later route; the
 setup raises the administrator prompt itself and prints the line when it is refused or cannot be shown;
@@ -286,14 +293,8 @@ systemd on Linux, cron where there is none; the question's default is no, it is 
 comes before the start; a boot-started bot lifts the engine pin by itself once after an update. He accepted
 ADR 0022's Windows gap for it and approved every `S11` text's wording on 2026-11-27.
 
-Waiting for his review (every text marked `pending` in the two files): rewritten in substance: `S0.intro`,
-`S1.ask` and its two prompts, `S1.temp`, `S1.repo`, `S1.repo-secret`, `S1.repo-ok` and its second lines,
-`S1.repo-clone`, `S1.repo-push`, `S1.repo-push-https`, `S6.missing`, `S3.intent`, `S4.none`, `S4.pick`, the
-sessions category's explanation, `S9.live`, `S10.done`; new: `S1.key`, `S6.what`, `S5.what`, `S5.makes`,
-`S5.picks`, the ended-sessions category's explanation and prompt, `S1.token`, `S9.held`, `S9.task`, `S9.job`; changed in
-a path, a command or a prefix only: `S0.failed`, `S1.root`, `S6.version`, `5d`'s heading and its form without
-", which is you", the picks' headings, `S9.failed`, `S10.later`, `S10.gone`. Not carried from the second
-design (ADR 0027's amendment of 2026-11-25 says why): the engine question and the fake engine's texts, the
-mode question, the review before the write, `S2.intent`, `S4.needs`, `S1.found`, `S1.running`,
-`S1.repo-other`, the start question, the check's "press Enter to check again", and every "kept" line (a
-`skip` record says it).
+2026-11-26: he approved every text then pending (`approved 2026-11-26`); 2026-11-27, `S1.repo` and `S1.token`,
+rewritten from his notes after his first guided run, and `S1.gittree` (`approved 2026-11-27`). Not carried
+from the second design (ADR 0027's amendment of 2026-11-25 says why): the engine question and the fake engine's
+texts, the mode question, the review before the write, `S2.intent`, `S4.needs`, `S1.found`, `S1.running`,
+`S1.repo-other`, the start question, the check's "press Enter to check again", and every "kept" line.

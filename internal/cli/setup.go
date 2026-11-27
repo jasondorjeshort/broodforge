@@ -6,8 +6,10 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strconv"
 	"strings"
 	"time"
@@ -19,9 +21,11 @@ import (
 )
 
 // setupCmd is `broodforge setup [<step>] [--root <path>] [--instance <name>] [--repo <url>]
-// [--project <id>] [--guild <id>] [--channels yes|no] [--create-role yes|no] [--role <name>]
-// [--from <export>] [--discord live|dry-run] [--check] [--yes] [--wait <seconds>] [--json]` (ADR 0027; the companion
-// decisions/0027-setup-commands.md; 05-debug-interface-setup.md): one `ok`, `skip` or `fix`
+// [--project <id>] [--guild <id>] [--channels yes|no] [--project-channel <id>] [--notice-channel
+// <id>] [--category <id>] [--ended-category <id>] [--create-role yes|no] [--role <name>]
+// [--role-id <id>] [--from <export>] [--discord live|dry-run] [--guided] [--check] [--yes] [--wait
+// <seconds>] [--json]` (ADR 0027; the companions decisions/0027-setup-commands.md and
+// 0027-setup-guided.md; 05-debug-interface-setup.md): one `ok`, `skip` or `fix`
 // line per step, exit 0, 1 (one stderr `error: <code>: ...` line) or 2. It is standalone: with
 // no --root and no BROODFORGE_ROOT the default root applies (05-cli-conventions.md, the
 // exception to the missing-root rule). Not --check, it binds the control address for its
@@ -36,10 +40,16 @@ var setupCmd = Command{
 		{Name: "project", Kind: FlagString, Value: "<id>", Usage: "the project id, when the one derived from the repository is invalid"},
 		{Name: "guild", Kind: FlagString, Value: "<id>", Usage: "the guild, when the bot is in several"},
 		{Name: "channels", Kind: FlagString, Value: "yes|no", Usage: "create channels in a guild that has some (default no)"},
+		{Name: "project-channel", Kind: FlagString, Value: "<id>", Usage: "the project channel (the lobby), a text channel of the guild"},
+		{Name: "notice-channel", Kind: FlagString, Value: "<id>", Usage: "the notice channel, a text channel of the guild"},
+		{Name: "category", Kind: FlagString, Value: "<id>", Usage: "the sessions category, a category of the guild"},
+		{Name: "ended-category", Kind: FlagString, Value: "<id>", Usage: "the ended-sessions category, another category of the guild"},
 		{Name: "create-role", Kind: FlagString, Value: "yes|no", Usage: "let setup create the role (default yes)"},
 		{Name: "role", Kind: FlagString, Default: "Trusted", Value: "<name>", Usage: "the role setup looks up or creates"},
+		{Name: "role-id", Kind: FlagString, Value: "<id>", Usage: "a role of the guild to use as it is, given to nobody"},
 		{Name: "from", Kind: FlagString, Value: "<export>", Usage: "a config export to start from"},
 		{Name: "discord", Kind: FlagString, Default: "live", Value: "live|dry-run", Usage: "dry-run calls no Discord and writes the development placeholders"},
+		{Name: "guided", Kind: FlagBool, Usage: "print the guided texts and read the answers from stdin, terminal or not"},
 		{Name: "check", Kind: FlagBool, Usage: "report every step; change, bind and poll nothing"},
 		{Name: "yes", Kind: FlagBool, Usage: "take every shown default; refuse where there is none"},
 		{Name: "wait", Kind: FlagInt, Default: "900", Value: "<seconds>", Usage: "the bound on every poll; 0 is unbounded"},
@@ -71,6 +81,16 @@ func runSetup(ctx context.Context, env *Env) error {
 	if env.Int("wait") < 0 {
 		return &usageError{"setup: --wait must be 0 or more"}
 	}
+	if env.Bool("guided") {
+		for _, f := range []string{"yes", "check"} {
+			if env.Bool(f) {
+				return &usageError{"setup: --guided and --" + f + " exclude each other"}
+			}
+		}
+		if env.JSON {
+			return &usageError{"setup: --guided and --json exclude each other"}
+		}
+	}
 	step := env.String("step")
 	if step != "" && !contains(setup.StepNames(), step) {
 		return &usageError{"setup: unknown step " + strconv.Quote(step) + "; want one of " + strings.Join(setup.StepNames(), ", ")}
@@ -82,7 +102,9 @@ func runSetup(ctx context.Context, env *Env) error {
 	o := setup.Options{Root: env.Root, Instance: env.String("instance"), Repo: env.String("repo"),
 		Project: env.String("project"), Step: step, Check: env.Bool("check"), Yes: env.Bool("yes"), JSON: env.JSON,
 		Wait: time.Duration(env.Int("wait")) * time.Second, Guild: env.String("guild"), Channels: env.String("channels"),
-		CreateRole: env.String("create-role"), Role: env.String("role"), From: env.String("from"), DryRun: dryRun}
+		CreateRole: env.String("create-role"), Role: env.String("role"), From: env.String("from"), DryRun: dryRun,
+		Guided: env.Bool("guided"), ProjectChannel: env.String("project-channel"), NoticeChannel: env.String("notice-channel"),
+		Category: env.String("category"), EndedCategory: env.String("ended-category"), RoleID: env.String("role-id")}
 	// paths.install is written empty: the binary's parent directory, as the template says, never
 	// a checkout or temporary directory the binary happened to run from.
 	se := setup.Env{Stdin: env.Stdin, Stdout: env.Out.w, Stderr: env.Stderr, TTY: tty, EchoOff: echoOff,
@@ -99,7 +121,22 @@ func runSetup(ctx context.Context, env *Env) error {
 		}
 		se.Discord, se.FakeDiscord = fake.API, true
 	}
-	return setup.Run(ctx, o, se)
+	// Ctrl-C ends the run through its context, so a prompt or a poll returns and the bind and the
+	// log are closed (S0.stopped); a second Ctrl-C is the default one.
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
+	err := setup.Run(ctx, o, se)
+	if text := setup.AfterError(err); text != "" {
+		// A guided run's closing text follows its error line (S0.failed, S0.stopped).
+		e := toWire(err)
+		fmt.Fprintf(env.Stderr, "error: %s: %s\n%s\n", e.Code, e.Message, text)
+		return &exitError{ExitFailure}
+	}
+	return err
 }
 
 // FakeDiscordEnv names a scripted Discord (discord.FakeScript, JSON) the Discord steps call in

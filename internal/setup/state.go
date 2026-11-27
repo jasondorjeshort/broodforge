@@ -4,6 +4,7 @@ package setup
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -32,8 +33,17 @@ type State struct {
 	log    *runLog // <root>/data/setup.log
 	check  bool    // --check: report, change nothing
 	alone  bool    // `setup <step>`: the one way a present key is replaced
+	// guided: --guided, or a terminal without --yes (decisions/0027-setup-guided.md, The guided
+	// run); the prose is printed when proseOn. current is the step running, for S0.failed;
+	// titled the step numbers whose title this run printed; covered that a step's own text
+	// explained the refusal, so S0.failed is not printed after it.
+	guided  bool
+	current string
+	titled  map[int]bool
+	covered bool
 
 	root       string // absolute, slash form
+	rootGiven  string // the root as given or typed, ~ expanded, before it is made absolute
 	instance   string
 	configured string // config/instance.json's instanceName when valid, else ""
 	st         *store.Store
@@ -115,11 +125,11 @@ func absRepo(u string) string {
 	return filepath.ToSlash(abs)
 }
 
-// tempRoot is the root step's refusal of a live root inside the OS temporary directory
-// (decisions/0027-setup-guided.md, The guided run): the root or an ancestor is the same file as
-// the temporary directory. The scripted Discord, --discord dry-run and a run without Discord are
-// exempt. "" when the root may be used.
-func (s *State) tempRoot() string {
+// tempDirHolding is the root step's test of a live root inside the OS temporary directory
+// (decisions/0027-setup-guided.md, The guided run): the temporary directory, slash form, when the
+// root or an ancestor is the same file as it, else "". The scripted Discord, --discord dry-run and
+// a run without Discord are exempt.
+func (s *State) tempDirHolding() string {
 	if s.env.Discord == nil || s.env.FakeDiscord || s.opt.DryRun {
 		return ""
 	}
@@ -131,8 +141,98 @@ func (s *State) tempRoot() string {
 	if temp == "" || !inside(s.root, temp) {
 		return ""
 	}
-	return s.root + " is inside the temporary folder " + filepath.ToSlash(temp)
+	return filepath.ToSlash(temp)
 }
+
+// rootRefusal is the root step's refusal of the root as a record's detail, "" when it may be
+// used, and the guided run's text for it: inside the temporary directory (tempDirHolding, S1.temp), or
+// the root or its key file inside a git working tree (gitTree, S1.gittree), where a commit could
+// carry the key and the tokens it seals (a root and key once landed in a checkout from an
+// unexpanded ~, hidden there by a `*~` ignore pattern).
+func (s *State) rootRefusal() (record, text string) {
+	if tildeLeft(s.rootGiven) {
+		return fmt.Sprintf(recordTilde, s.rootGiven), fmt.Sprintf(textTilde, s.rootGiven)
+	}
+	if s.isHome(s.root) {
+		return fmt.Sprintf(recordHome, s.root), fmt.Sprintf(textHome, s.root, s.root)
+	}
+	if temp := s.tempDirHolding(); temp != "" {
+		return fmt.Sprintf(recordTemp, s.root, temp), fmt.Sprintf(textTemp, s.root, temp)
+	}
+	if top := gitTree(s.root); top != "" {
+		return fmt.Sprintf(recordGitTree, s.root, top), fmt.Sprintf(textGitTree, s.root, top)
+	}
+	var inst *config.Doc
+	if d, err := s.instanceDoc(); err == nil {
+		inst = d
+	}
+	if key, err := s.keyPath(inst); err == nil && key != "" {
+		if top := gitTree(filepath.Dir(filepath.FromSlash(key))); top != "" {
+			key = filepath.ToSlash(key)
+			return fmt.Sprintf(recordGitTreeKey, key, top), fmt.Sprintf(textGitTreeKey, key, top)
+		}
+	}
+	return "", ""
+}
+
+// isHome reports whether dir is the home directory itself, which --root ~ would make the root.
+func (s *State) isHome(dir string) bool {
+	if s.env.Home == nil {
+		return false
+	}
+	h, err := s.env.Home()
+	if err != nil || h == "" {
+		return false
+	}
+	a, errA := os.Stat(filepath.FromSlash(dir))
+	b, errB := os.Stat(h)
+	return errA == nil && errB == nil && os.SameFile(a, b)
+}
+
+// gitTree is the top of the git working tree holding dir, slash form: the nearest of dir and its
+// ancestors with a .git entry (a directory, or a worktree's file), as written and with every link
+// resolved (resolveLinks); "" when there is none. dir need not exist.
+func gitTree(dir string) string {
+	written := filepath.Clean(filepath.FromSlash(dir))
+	for _, p := range []string{written, resolveLinks(written)} {
+		for d := p; ; d = filepath.Dir(d) {
+			if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+				return filepath.ToSlash(d)
+			}
+			if filepath.Dir(d) == d {
+				break
+			}
+		}
+	}
+	return ""
+}
+
+// expandHome is p with a leading ~, ~/ or ~\ made the home directory, slash form: PowerShell and
+// cmd pass ~ on as written, and so does bash inside --root=~/x. Any other p, and p when the home
+// directory is unknown, is as given.
+func expandHome(p string, home func() (string, error)) string {
+	if p != "~" && !strings.HasPrefix(p, "~/") && !strings.HasPrefix(p, `~\`) {
+		return p
+	}
+	h, err := home()
+	if err != nil || h == "" {
+		return p
+	}
+	rest := p[1:]
+	if strings.HasPrefix(p, `~\`) {
+		// A Windows spelling: its separators are slashes on every host, Unix's Join included.
+		rest = strings.ReplaceAll(rest, `\`, "/")
+	}
+	return filepath.ToSlash(filepath.Join(h, rest))
+}
+
+// tildeLeft reports whether a path still starts with ~ after expandHome: ~user/x, or ~ when the
+// home directory is unknown. Setup refuses it rather than make a folder named ~... .
+func tildeLeft(p string) bool { return strings.HasPrefix(p, "~") }
+
+// asking reports whether a question is put to the owner: a terminal or --guided, not --yes,
+// not --check.
+func (s *State) asking() bool { return s.prompt.tty && !s.prompt.yes && !s.check }
 
 // inside reports whether dir or one of its ancestors is the same file as other (os.SameFile, so
 // letter case and a second spelling of the same folder cannot hide it); dir need not exist. The
@@ -209,7 +309,12 @@ func (s *State) resolve() error {
 		s.env.LookupEnv = lookup
 	}
 	s.instance = s.opt.Instance
+	if s.asking() && (s.opt.Root == "" || s.opt.Instance == "" && !s.rootNamesInstance()) {
+		s.title(1)
+		s.say(textRootAsk)
+	}
 	if s.opt.Root != "" {
+		s.rootGiven = s.opt.Root
 		abs, err := filepath.Abs(s.opt.Root)
 		if err != nil {
 			return err
@@ -238,7 +343,7 @@ func (s *State) resolve() error {
 		}
 		s.instance = def
 		if !s.check {
-			name, err := s.prompt.Prompt("root", "instance", "Instance name", def)
+			name, err := s.prompt.Prompt("root", "instance", textInstancePrompt, def)
 			if err != nil {
 				return err
 			}
@@ -251,19 +356,38 @@ func (s *State) resolve() error {
 	if s.root == "" {
 		def := DefaultRoot(lookup, s.instance)
 		s.root = def
-		if !s.check {
-			r, err := s.prompt.Prompt("root", "root", "Instance root", def)
+		for !s.check {
+			r, err := s.prompt.Prompt("root", "root", textRootPrompt, def)
 			if err != nil {
 				return err
 			}
-			abs, err := filepath.Abs(filepath.FromSlash(r))
+			s.rootGiven = expandHome(r, s.env.Home)
+			abs, err := filepath.Abs(filepath.FromSlash(s.rootGiven))
 			if err != nil {
 				return err
 			}
 			s.root = filepath.ToSlash(abs)
+			// Guided, a folder the root step would refuse is named and asked again; otherwise
+			// the refusal is the run's (runAll).
+			if _, text := s.rootRefusal(); text != "" && s.proseOn() && s.asking() {
+				s.sayWrapped(text)
+				continue
+			}
+			break
 		}
 	}
 	return nil
+}
+
+// rootNamesInstance reports whether --root names a root whose instance file gives a valid
+// instance name, so the instance question is not asked.
+func (s *State) rootNamesInstance() bool {
+	abs, err := filepath.Abs(s.opt.Root)
+	if err != nil {
+		return false
+	}
+	d, _, err := config.ReadDoc(config.InstancePath(filepath.ToSlash(abs)))
+	return err == nil && d != nil && config.ValidInstanceName(d.String("instanceName"))
 }
 
 func quote(s string) string { return `"` + s + `"` }
@@ -463,14 +587,33 @@ func (s *State) resolveProject() (bool, error) {
 			return false, nil
 		}
 		// A root with no project: Enter (and --yes) takes the practice repository.
-		url, err := s.prompt.Prompt("repo", "repo", textRepo, practiceRepo)
-		if err != nil {
-			return false, err
+		if s.asking() {
+			s.title(2)
+			s.say(textRepoAsk + "\n")
 		}
-		if err := checkRepoURL(url); err != nil {
-			return false, err
+		for {
+			url, err := s.prompt.Prompt("repo", "repo", textRepoPrompt, practiceRepo)
+			if err != nil {
+				return false, err
+			}
+			url = expandHome(url, s.env.Home)
+			if tildeLeft(url) {
+				if s.proseOn() && s.asking() {
+					s.sayWrapped(fmt.Sprintf(textTilde, url))
+					continue
+				}
+				return false, control.NewError("bad-args", url+": "+fmt.Sprintf(recordTilde, "it"))
+			}
+			if err := checkRepoURL(url); err != nil {
+				if s.proseOn() && s.asking() {
+					s.sayWrapped(textRepoSecret) // S1.repo-secret, then the prompt again
+					continue
+				}
+				return false, err
+			}
+			s.repoURL = url
+			break
 		}
-		s.repoURL = url
 	}
 	if s.repoURL == practiceRepo {
 		// The practice repository is for a root with no project only (decisions/
@@ -490,7 +633,8 @@ func (s *State) resolveProject() (bool, error) {
 		if s.check {
 			return false, nil
 		}
-		asked, err := s.prompt.Prompt("project", "project", "Project id (a letter, then letters, digits and -, at most 32):", "")
+		s.title(2)
+		asked, err := s.prompt.Prompt("project", "project", textProjectID, "")
 		if err != nil {
 			return false, err
 		}

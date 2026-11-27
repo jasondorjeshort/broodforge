@@ -49,7 +49,9 @@ const PermManageRoles = uint64(dg.PermissionManageRoles)
 // SetupApp is the application behind the token.
 type SetupApp struct {
 	ID, BotID string
-	Flags     uint64
+	// Name is the application's name and BotName its bot user's, for the guided texts.
+	Name, BotName string
+	Flags         uint64
 	// OwnerID is the application's owner, or its team's owner; "" when Discord names none.
 	OwnerID string
 }
@@ -108,6 +110,9 @@ type SetupAPI interface {
 	Bot(ctx context.Context, guild string) (SetupBot, error)
 	// Check is `discord check` over the same connection.
 	Check(ctx context.Context, guild string, channels []CheckChannel) (CheckResult, error)
+	// List is `discord list` over the same connection (List's rows, its refusals): the guilds
+	// when guild is "", else that guild's categories, text channels and roles, for setup's picks.
+	List(ctx context.Context, guild string) (ListResult, error)
 	Close()
 }
 
@@ -194,9 +199,9 @@ func (a *setupAPI) Application(ctx context.Context) (SetupApp, error) {
 	if err != nil {
 		return SetupApp{}, setupErr(err)
 	}
-	out := SetupApp{ID: app.ID.String(), Flags: uint64(app.Flags)}
+	out := SetupApp{ID: app.ID.String(), Name: app.Name, Flags: uint64(app.Flags)}
 	if app.Bot != nil {
-		out.BotID = app.Bot.ID.String()
+		out.BotID, out.BotName = app.Bot.ID.String(), app.Bot.Username
 	}
 	switch {
 	case app.Owner != nil:
@@ -433,6 +438,10 @@ func (a *setupAPI) Bot(ctx context.Context, guild string) (SetupBot, error) {
 
 func (a *setupAPI) Check(ctx context.Context, guild string, channels []CheckChannel) (CheckResult, error) {
 	return check(ctx, a.r, guild, channels)
+}
+
+func (a *setupAPI) List(ctx context.Context, guild string) (ListResult, error) {
+	return list(ctx, a.r, guild)
 }
 
 // InviteURL is the OAuth2 link that adds the bot to a server: PermissionBits, ORed with Manage

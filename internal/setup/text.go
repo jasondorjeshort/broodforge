@@ -1,0 +1,437 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package setup
+
+import "strings"
+
+// The guided run's texts (docs/design/04-ux-setup.md, 04-ux-setup-start-and-sign-in.md; 04
+// below), every text of those files but steps 4, 11 and 12, each constant commented with its 04
+// id and status as 04 marks it. A string 04 does not give is marked `not 04:`. A fenced block of
+// 04 is kept here as 04 wraps it; a text 04 gives in a table or a sentence is one paragraph,
+// wrapped to 78 columns when printed (wrap). A `<...>` value of 04 is a %s or %d here, filled in
+// the order 04 names them. The owner's earlier prompts (decisions/0027-setup-commands.md, The
+// owner's texts) stay in steps.go and discord.go.
+
+// width is the column a printed paragraph wraps at.
+const width = 78
+
+// S0.number, approved 2026-11-25: an answer that is no number of the list nor its letter.
+const (
+	textNumber  = "Type a number from 1 to %d."
+	textNumberR = "Type a number from 1 to %d, or r."
+)
+
+// not 04: the wrong answer at an empty list, which takes r alone (S5.nochannel and its kin).
+const textOnlyR = "Type r."
+
+// S0.yesno, approved 2026-11-25.
+const textYesNo = "Type y or n."
+
+// S0.stopped, approved 2026-11-25: Ctrl-C.
+const textStopped = "Stopped. Nothing is half-written. Run the setup again to continue."
+
+// S0.failed, approved 2026-11-26: a step fails for a reason no text below covers, after its
+// error line. The step's number, the one line, the log's path.
+const textFailed = "Step %d failed: %s. Run the setup again to continue; the log is %s."
+
+// S0.intro, approved 2026-11-26: once, before the run's first step title.
+const textIntro = `Broodforge setup: a live Discord bot on this computer
+
+This takes about 25 minutes the first time. You will choose where the bot
+keeps its data and which repository sessions work on, create a Discord bot
+(or use one you have), give Broodforge its token and add the bot to your
+server, where Broodforge makes its own channels and role. Then the setup
+starts the bot and takes you through signing in.
+
+Stop at any time with Ctrl-C and run this again: it continues where it
+stopped and keeps whatever you have changed by hand.`
+
+// The step title (04, Conventions): a blank line, then `Step <n> of <N>. <title>`.
+const textTitle = "Step %d of %d. %s"
+
+// stepTitles are 04's step headings by number, 1 first; 0 is unused.
+var stepTitles = []string{"",
+	"Where the bot keeps its data",
+	"The repository",
+	"The key",
+	"The engine",
+	"The Discord application and its bot token",
+	"The server",
+	"The channels",
+	"The role",
+	"The token for pushes, and the repository",
+	"Check",
+	"Start the bot",
+	"Registering and signing in",
+}
+
+// S1.ask, approved 2026-11-26, then its two prompts (approved 2026-11-26), each with its default.
+const (
+	textRootAsk = `Broodforge keeps its configuration, its database and every session's files
+in one folder, the root. Each installation also has a short name, the
+instance: session branches are named broodforge/<instance>/<session>.
+Press Enter to take what is shown.`
+	textInstancePrompt = "Instance name"
+	textRootPrompt     = "Folder for the root"
+)
+
+// S1.temp, approved 2026-11-26: the folder asked for is inside the temp directory; asks again.
+const textTemp = "%s is inside the temporary folder %s, which a cleanup may empty. Name another folder."
+
+// S1.gittree, approved 2026-11-27: the root, or the key file beside it, is inside a git
+// working tree, where a commit could carry the key or the stored tokens; asks again when the
+// folder was asked for. The folder or the key file, the working tree's top.
+const (
+	textGitTree    = "%s is inside the git working tree %s, where a commit could carry the key or the stored tokens. Name a folder outside it."
+	textGitTreeKey = "The key file %s would be inside the git working tree %s, where a commit could carry it. Name another folder for the root, or set credentials.keyFile outside it."
+)
+
+// S1.tilde, pending (new, 2026-11-27): the folder still starts with ~ once a leading ~, ~/ or ~\
+// is read as the home folder (~user/x, or ~ where the home folder is unknown); asks again when the
+// folder was asked for. The folder as given.
+const textTilde = `%s starts with a ~ that the setup cannot read as your home folder: only ~, ~/ or ~\ at the start is. Name the folder in full.`
+
+// S1.home, pending (new, 2026-11-27): the folder is the home folder itself (--root ~); asks again
+// when the folder was asked for. The folder, then it again for the example.
+const textHome = "%s is your home folder itself; the root needs a folder of its own, for example %s/broodforge. Name another folder."
+
+// The root step's refusals as records (`fix  root  ...`): the temp one (decisions/
+// 0027-setup-guided.md, The guided run), the git working tree's (approved 2026-11-27 with
+// S1.gittree), and, pending (new, 2026-11-27), the ~ left over and the home folder.
+const (
+	recordTemp       = "%s is inside the temporary folder %s"
+	recordGitTree    = "%s is inside the git working tree %s"
+	recordGitTreeKey = "the key file %s is inside the git working tree %s"
+	recordTilde      = "%s starts with a ~ that names no home folder; name the folder in full"
+	recordHome       = "%s is the home folder itself; name a folder inside it"
+)
+
+// S1.root, approved 2026-11-26: the root is made. The root; the log's path.
+const (
+	textRoot    = "Root: %s"
+	textRootLog = "What the setup does is logged in %s (never a token or the key)."
+)
+
+// S1.repo, approved 2026-11-27 (rewritten from the owner's notes of 2026-11-26): asked only on a root that has no project; Enter
+// takes the practice repository. Its prompt is textRepoPrompt with the default.
+const textRepoAsk = `Which repository should sessions work on?
+
+Each session works in its own copy of it and, when the session ends, hands
+its commits back as a new branch. Press Enter for a practice repository the
+setup makes inside the root: nothing leaves this computer. Or name a real
+one, by its folder on this computer or by its clone address, which ends in
+.git. On GitHub the clone address is under the green "Code" button of the
+repository's page, on the "HTTPS" or the "SSH" tab:
+https://github.com/<owner>/<name>.git or git@github.com:<owner>/<name>.git.
+You can add a real one later by running the setup again with --repo.`
+
+// The prompt after S1.repo, approved 2026-11-27.
+const textRepoPrompt = "Repository"
+
+// S1.repo-secret, approved 2026-11-26: the typed address carries a password, or a user part on
+// an http or https address; the prompt again.
+const textRepoSecret = "That address has a password or token in it. Broodforge would have to keep it in plain text, so it is refused and was not saved anywhere. Name the repository without one; the setup asks for the token separately and stores it encrypted."
+
+// not 04: the project id question when the repository's name gives no valid id (the second
+// setup design's wording, kept).
+const textProjectID = "Project id (a letter, then letters, digits and -, at most 32):"
+
+// S1.key, approved 2026-11-26: before the key record and the approved pause.
+const textKeyAbout = `Broodforge encrypts the tokens it stores with a key it makes now and keeps
+in a file outside the root. The key is shown once, on the next line. Keep a
+copy in your password manager: if that file is lost, the stored tokens
+cannot be read again and each has to be given anew.`
+
+// S2.ask, approved 2026-11-25: printed only when no stored token works; its last line is the
+// question, default no.
+const (
+	textAppAsk = `A Discord bot belongs to an application in Discord's Developer Portal.
+Broodforge signs in to Discord as that bot.
+`
+	textAppQuestion = "Do you already have a Discord application and bot for Broodforge? [y/N]:"
+)
+
+// S2.have, approved 2026-11-25: on yes.
+const textAppHave = "Good. The next step needs its bot token."
+
+// S2.create, approved 2026-11-25: on no, waiting for Enter (its last line).
+const (
+	textAppCreate = `Create the application:
+  1. Open https://discord.com/developers/applications and sign in.
+  2. Click "New Application", name it (for example Broodforge), accept the
+     terms and click "Create".
+`
+	textAppCreatePrompt = "Press Enter when the application exists:"
+)
+
+// S3.ask, approved 2026-11-25; its last line alone, S3.again, is the prompt after a refused
+// paste. textTokenWhere is its part from "Where to get it", which S3.stale's run prints.
+const (
+	textTokenAbout = `The token is the bot's password: whoever has it can act as your bot.
+Broodforge stores it encrypted in the root and uses it only to connect to
+Discord. It is never shown again, never written to the configuration or a
+log, and what you paste here does not appear on the screen.
+
+`
+	textTokenWhere = `Where to get it: Developer Portal, your application, "Bot", "Reset Token",
+then "Copy". Discord shows a token only once; resetting makes a new one and
+the old one stops working.
+`
+	textTokenAgain = "Paste the bot token and press Enter (nothing will show):"
+)
+
+// The rest of step 5, each approved 2026-11-25 but S3.intent (approved 2026-11-26).
+const (
+	// S3.shape: the paste is not shaped like a token.
+	textTokenShape = `That is not a bot token: a token is three parts joined by dots. Use the "Copy" button under "Reset Token". (The "Client Secret" on the OAuth2 page is something else.)`
+	// S3.refused: Discord answers 401.
+	textTokenRefused = `Discord refused that token. It was reset after you copied it, or it belongs to another bot. Click "Reset Token" again and paste the new one.`
+	// S3.offline: Discord cannot be reached; Enter tries again with the token still held.
+	textTokenOffline = "Could not reach Discord: %s. Nothing was stored. Check the connection, then press Enter to try again:"
+	// S3.ok: accepted and stored. The bot's name, the application's; the credential id.
+	textTokenOK     = `Token accepted: this is the bot "%s" of the application "%s".`
+	textTokenStored = "Stored as %s."
+	// S3.stale: a rerun, Discord answers 401 for the stored token; S3.ask from "Where to get it"
+	// follows.
+	textTokenStale = "The stored token no longer works: it was reset in the Developer Portal. The setup replaces it."
+	// S3.intent: Discord refuses setup's switch of the message-content flag; it waits.
+	textIntentOff = `Message Content Intent is off for "%s" and Discord would not let the setup switch it on. Switch it on yourself: Developer Portal, your application, "Bot", "Privileged Gateway Intents", "Message Content Intent", then "Save Changes". The setup is waiting and goes on by itself.`
+)
+
+// not 04: Discord refuses a pasted token with another status than 401.
+const textTokenRefusedOther = "Discord refused that token: %s."
+
+// 5d, approved 2026-11-25 with ", which is you" (the same-account form), approved 2026-11-26
+// without it and for its heading; before the role question. The account the bot runs as, then
+// the clause.
+const textRoleWho = `The role that may use the bot
+
+People with this role may start sessions, write in them and answer the
+bot's permission questions.
+
+`
+
+// textRoleCareful is 5d's last paragraph, one paragraph wrapped when printed (the account's
+// length moves its breaks). The account; ", which is you" or "".
+const textRoleCareful = "Be careful who gets it. A session can read and change files and run programs on this computer as %s, the user the bot runs as%s. Broodforge checks what a session does and keeps it to its own copy of the project, but that is a check, not a wall. Give this role only to people you would trust at this keyboard."
+
+const textWhichIsYou = ", which is you"
+
+// The role question asked at step 8, when the bot is in the server already and the invite link is
+// behind: the approved question (discord.go, textRoleAsk) without its sentence on the link,
+// pending (new, 2026-11-27). The role's name.
+const textRoleAskLater = `Let setup create the role "%s"? [Y/n]`
+
+// S4.none, approved 2026-11-26: the bot is in no server. Its head, then the invite link
+// indented, then its fourth paragraph (wrapped when printed; with a yes to the role question
+// textNoneManage follows it), then its last line.
+const (
+	textNoneHead = `The bot "%s" is not in any server yet.
+
+If you have no server for it, make one: in Discord, click the "+" at the
+bottom of the server list, "Create My Own", "For me and my friends", name it
+and click "Create".
+
+Then add the bot. Open this link, choose the server, click "Continue", then
+"Authorize":
+`
+	textNonePerms  = "The link asks for exactly what Broodforge uses: View Channels, Send Messages, Embed Links, Attach Files, Add Reactions, Read Message History, Manage Messages, Pin Messages, and Manage Channels (it makes its own channels, and a private channel for each session)."
+	textNoneManage = " It also asks for Manage Roles, which the setup uses once to make the role and then asks you to remove."
+	textNoneWait   = "The setup is waiting; it goes on by itself when the bot has joined."
+)
+
+// S4.pick, approved 2026-11-26: the bot is in several servers. Its head, then `  <n>. <server
+// name>` each, then the question.
+const (
+	textPickGuildHead = `The bot "%s" is in:`
+	textPickGuild     = "Which server should Broodforge work in?"
+)
+
+// S5.what, approved 2026-11-26: before the channels are made or picked.
+const textChannelsWhat = `Broodforge works in four places in the server: a project channel (the
+lobby, where people start sessions and each session's summary is posted),
+a private notice channel for its own news, a category where every session
+gets a private channel of its own, and a category where an ended session's
+channel waits until it is deleted.`
+
+// S5.makes, approved 2026-11-26: in a server with no channels. The project id twice.
+const textChannelsMakes = "It makes them now: Sessions, #%s, #%s-notices and Ended sessions."
+
+// S5.picks, approved 2026-11-26: on no to the channels question.
+const textChannelsPicks = "Then pick the ones to use."
+
+// The four picks' explanations, approved 2026-11-26 (the sessions category's second sentence
+// and the ended-sessions one among them).
+const (
+	textPickLobby = `The project channel
+
+This is the lobby. People start sessions here, with a button or /session
+start, and each session's summary is posted here when it ends. Pick a text
+channel that the people who may use the bot can see.`
+	textPickNotice = `The notice channel
+
+Broodforge posts its own news here: a line each time the bot starts, and
+problems such as a configuration it could not load. It is for whoever runs
+the bot, so a channel only you can see is fine.`
+	textPickSessions = `The sessions category
+
+Every session gets a private channel of its own, created in this category.
+When the session ends, the channel moves to the ended-sessions category.`
+	textPickEnded = `The ended-sessions category
+
+An ended session's channel waits here until it is deleted. Pick another
+category than the sessions one.`
+)
+
+// not 04: the ended-sessions pick naming the sessions category (the explanation's own sentence),
+// and the notice pick naming the project channel.
+const (
+	textPickEndedSame  = "Pick another category than the sessions one."
+	textPickNoticeSame = "Pick another channel than the project channel."
+)
+
+// not 04: the channels step's refusal of one channel or category for two slots, by flag or by
+// name. The id.
+const (
+	recordSameChannel  = "the project channel and the notice channel are both %s; they must differ"
+	recordSameCategory = "the sessions and the ended-sessions categories are both %s; they must differ"
+)
+
+// The picks' heads, approved 2026-11-26, and prompts: the first three approved 2026-11-25,
+// the ended-sessions one approved 2026-11-26. A list's entries: `  <n>. #<name>` with ` (in
+// <category>)`, an entry the bot cannot use followed by textCannotUse, and last textReadAgain.
+const (
+	textHeadChannels   = "Text channels of %s:"
+	textHeadCategories = "Categories of %s:"
+	textPromptLobby    = "Project channel:"
+	textPromptNotice   = "Notice channel:"
+	textPromptSessions = "Sessions category:"
+	textPromptEnded    = "Ended-sessions category:"
+	textCannotUse      = "the bot cannot use it: no %s"
+	textReadAgain      = "  r. Read the list again"
+)
+
+// The picks' answers, each approved 2026-11-25.
+const (
+	// S5.perms: a pick the bot cannot use; the list again. The name, the permissions, the bot's
+	// role, the permissions.
+	textPickPerms = `The bot cannot use %s for this yet: it has no %s there. In Discord: right-click it, "Edit Channel" (or "Edit Category"), "Permissions", add the role "%s" and allow %s. Then type r.`
+	// S5.nochannel: no text channel listed.
+	textNoChannel = `%s has no text channel to pick. Create one (beside "Text Channels" click "+", choose "Text"), then type r.`
+	// S5.nocategory: no category.
+	textNoCategory = `%s has no category. Create one (right-click the channel list, "Create Category"), then type r.`
+	// S5.norole: no role that can be given to people.
+	textNoRole = `%s has no role you can give to people. Create one (the server's name, "Server Settings", "Roles", "Create Role"), then type r.`
+	// S5.hold: after the role pick.
+	textRoleHold = `Hold this role yourself, or the bot will refuse you: "Server Settings", "Members", the "+" beside your name.`
+)
+
+// Step 8's pick, approved 2026-11-25: its head and prompt.
+const (
+	textHeadRoles  = "Roles of %s:"
+	textPromptRole = "Role:"
+)
+
+// S1.token, approved 2026-11-27 (rewritten from the owner's notes of 2026-11-26): before the approved prompt for the git
+// credential (gitCredentialPrompt), not for the practice repository. The repository URL.
+const textPushToken = `The bot pushes each session's branch to %s.
+Over https that needs a token, which is stored encrypted like the bot token.
+Over SSH, or for a folder on this computer, press Enter: no token is needed
+to push. Opening pull requests on GitHub needs one either way: without it a
+session's branch is still pushed over SSH, but its pull request is not
+opened.
+
+For GitHub, make a fine-grained token for this one repository. Open
+https://github.com/settings/personal-access-tokens/new (or: your profile
+picture, "Settings", "Developer settings" at the bottom of the sidebar,
+"Personal access tokens", "Fine-grained tokens", "Generate new token"):
+  - Expiration: a year at most. GitHub allows no longer, and with a longer
+    one "Generate token" does nothing you can see.
+  - Repository access: "Only select repositories", then this repository.
+  - Permissions: "Contents" and "Pull requests", both "Read and write".
+    GitHub adds "Metadata" (read-only) by itself. Add "Workflows" only if
+    sessions will change files under .github/workflows/.
+  - Click "Generate token" and copy it.`
+
+// S1.repo-ok, approved 2026-11-26: after the clone and the push check, its first line, then one
+// second line by case.
+const (
+	textRepoOK         = "Repository: %s, branch %s, from %s."
+	textRepoOKPractice = "Repository: the practice repository, %s."
+	// The instance name, in each.
+	textRepoOKPracticeNext = "Each session's branch appears there as broodforge/%s/<session>; nothing leaves this computer."
+	textRepoOKFolder       = "Each session's branch appears in that folder's repository as broodforge/%s/<session>; nothing is pushed further."
+	textRepoOKAddress      = "Each session's branch is pushed there as broodforge/%s/<session>. Before a session starts, the bot fetches the newest commits itself."
+	textRepoOKGitHub       = "On GitHub the bot also opens a pull request for the branch."
+)
+
+// The project step's refusals, each approved 2026-11-26 but S1.repo-ssh (approved 2026-11-25).
+// S1.repo-empty is the record itself (steps.go, emptyClone), so it is not printed again.
+const (
+	// S1.repo-clone: what was named, git's line, the host command.
+	textRepoClone = "Could not clone %s: %s. The bot runs git without asking anything. A private repository over https needs a token: run  %s setup git-credential  and then the setup again."
+	// S1.repo-push: the remote is not an https address. The origin, git's line.
+	textRepoPush = "The bot cannot push to %s: %s. Give this computer's account write access (for GitHub over SSH: its key must be allowed to push), then run the setup again."
+	// S1.repo-push-https: the origin, git's line, the host command.
+	textRepoPushHTTPS = "The bot cannot push to %s: %s. Over https the bot uses only the token you gave the setup, never a password saved on this computer. Add or replace the token: run  %s setup git-credential  and then the setup again."
+	// S1.repo-ssh: after S1.repo-clone or S1.repo-push on an SSH address. The host.
+	textRepoSSH = "Over SSH the bot cannot be asked anything: the key must work without a passphrase being typed (an ssh agent holds it), and the host must already be known to this account. To accept a host's key once, run:  ssh -T git@%s"
+)
+
+// S8.ok, approved 2026-11-25: every check line passing.
+const textCheckOK = "Everything checks out."
+
+// wrap folds text to width columns at spaces, paragraph by paragraph (a paragraph is a line of
+// text; a blank line is kept). A command set off by two spaces on each side, as 04 writes
+// one inside a sentence, is never broken: it stays whole on one line, the two spaces kept
+// around it within the line.
+func wrap(text string) string {
+	var out []string
+	for _, para := range strings.Split(text, "\n") {
+		out = append(out, wrapLine(para)...)
+	}
+	return strings.Join(out, "\n")
+}
+
+// wrapLine folds one paragraph. Its words are split at single spaces, except that the part
+// between two double spaces (a command) is one word joined to its neighbours by two spaces.
+func wrapLine(para string) []string {
+	if len(para) <= width {
+		return []string{para}
+	}
+	type word struct {
+		text string
+		sep  string // what joins it to the word before it on a line
+	}
+	var words []word
+	for i, seg := range strings.Split(para, "  ") {
+		if i%2 == 1 { // a command
+			words = append(words, word{seg, "  "})
+			continue
+		}
+		for j, w := range strings.Fields(seg) {
+			sep := " "
+			if j == 0 && i > 0 {
+				sep = "  "
+			}
+			words = append(words, word{w, sep})
+		}
+	}
+	var lines []string
+	cur := ""
+	for _, w := range words {
+		switch {
+		case cur == "":
+			cur = w.text
+		case len(cur)+len(w.sep)+len(w.text) <= width:
+			cur += w.sep + w.text
+		default:
+			lines = append(lines, cur)
+			cur = w.text
+		}
+	}
+	if cur != "" {
+		lines = append(lines, cur)
+	}
+	return lines
+}

@@ -188,6 +188,31 @@ grep -qx 'ok  check  push  practice  ok' "$work/out" || fail "no push check on t
 	fail "the practice repository is not one commit by Broodforge setup"
 grep -q '  ok  project  .*/projects/practice  main$' "$r4/data/setup.log" || fail "data/setup.log has no project record"
 
+# 5a. A guided run fed from a file (decisions/0027-setup-guided.md, The guided run; The picks):
+# --guided reads one answer per line from stdin though it is no terminal, the token read plain;
+# the prose and the questions go to stderr, the records alone to stdout. The answers: Enter for
+# the practice repository, the key's Enter, yes to "an application already", the token, no to
+# creating channels in a server that has some, then the four picks (#general, #bot-news, Text
+# Channels, Archive), no to creating the role, then its pick (Members). --guided with --yes is a
+# usage error.
+script discord-guided.json "$app,\"guilds\":[{\"id\":\"3000\",\"name\":\"Test\",\"ownerId\":\"6000\",\"roles\":[{\"id\":\"3000\",\"name\":\"@everyone\",\"position\":0,\"permissions\":0},{\"id\":\"5001\",\"name\":\"Broodforge\",\"position\":2,\"permissions\":2251799813811280,\"bot\":true},{\"id\":\"704\",\"name\":\"Members\",\"position\":1,\"permissions\":0}],\"botRoles\":[\"5001\"],\"channels\":[{\"id\":\"700\",\"name\":\"Text Channels\",\"category\":true},{\"id\":\"701\",\"name\":\"general\",\"parent\":\"700\"},{\"id\":\"702\",\"name\":\"bot-news\",\"parent\":\"700\"},{\"id\":\"703\",\"name\":\"Archive\",\"category\":true}]}]"
+printf '%s\n' '' '' y "$token" n 1 2 1 2 n 1 >"$work/guided.answers"
+show "a guided run fed from a file" env BROODFORGE_SETUP_FAKE_DISCORD="$work/discord-guided.json" \
+	"$bf" setup --guided --root "$work/5a/root" --instance t --wait 1 <"$work/guided.answers"
+[ "$code" = 0 ] || fail "the guided run exited $code"
+bad=$(grep -v -E '^(ok|skip|fix)  ' "$work/out" || true)
+[ -z "$bad" ] || fail "the guided run printed on stdout: $bad"
+grep -qx 'ok  channels  Sessions 700, #practice 701, #practice-notices 702, Ended sessions 703' "$work/out" || fail "the four picks were not written"
+grep -qx 'ok  role  Members  704; discord.mode stays dry-run (scripted Discord)' "$work/out" || fail "the role pick was not written"
+for t in 'Step 2 of 12. The repository' 'Repository \[practice\]: ' 'Step 7 of 12. The channels' 'Then pick the ones to use.' \
+	'  2. #bot-news (in Text Channels)' 'Roles of Test:' 'Hold this role yourself' 'Everything checks out.'; do
+	grep -q "$t" "$work/err" || fail "the guided run's stderr lacks: $t"
+done
+grep -qF "$token" "$work/err" "$work/5a/root/data/setup.log" && fail "the guided run printed or logged the token"
+grep -q '"Create' "$work/discord-guided.json" && fail "the picks created a channel or role"
+show "--guided with --yes" "$bf" setup --guided --yes --root "$work/5b/root" --instance t <<<""
+[ "$code" = 2 ] || fail "--guided --yes exited $code, not 2"
+
 # 6. No token on stdin: the portal steps as the token's fix, then needs-input-token. Then setup
 # <step> on a present key: replaced while the store holds no entry, then key-in-use.
 r8=$work/8/root

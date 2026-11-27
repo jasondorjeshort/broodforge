@@ -39,6 +39,30 @@ root  <root> is inside the temporary folder <temp>`, then `refused-root`. Inside
 it, a junction included, resolved by hand. The scripted Discord and `--discord dry-run` are exempt, so
 scratch roots and tests are untouched.
 
+A run refuses a root inside a git working tree, and a root whose key file would be inside one, at the same
+step (2026-11-27, P45's review): `fix  root  <root> is inside the git working tree <top>`, or `fix  root
+the key file <path> is inside the git working tree <top>`, then `refused-root`; guided, 04's `S1.gittree`
+and the question again. Inside means a `.git` entry, a directory or a worktree's file, in the folder or
+one of its ancestors, the folder taken as written and again with every link resolved; it need not exist.
+This rule has no exemption, unlike the temporary folder's: it holds under `--discord dry-run` and the
+scripted Discord too, because the key and the tokens it seals are the same secrets on every form and a
+commit could carry them. A root and its key once landed in a checkout from a `~` no shell had expanded,
+hidden there by a `*~` ignore pattern. Scratch roots and the tests' roots are under the OS temp directory,
+outside any working tree. As with the temp refusal a run that writes is refused before the bind, so
+nothing is made or logged, and `--check` prints the `fix` line at the `root` step.
+
+A leading `~`, `~/` or `~\` names the home directory (2026-11-27, P45's review) in `--root`, `--repo`,
+`--from` and every typed path answer, the root's and the repository's: PowerShell and cmd pass it on as
+written, and so does bash inside `--root=~/x`, where setup used to make a folder literally named `~`. The
+rest of the path is joined to `os.UserHomeDir` in slash form; nothing else is expanded, neither `~name`
+nor a `~` further in. Two refusals follow, on every form, dry-run and the scripted Discord included. A
+root that is the home directory itself (`--root ~`; the same file, by `os.SameFile`) is refused as the
+temp and working-tree cases are, a `fix  root` record, then `refused-root`, guided the question again:
+the root's directories would land among the person's own. A path that still starts with `~` after the
+expansion (`~name/x`, or a host that cannot say where home is) is never taken as a folder of that name:
+as the root it is a `fix  root` record and `refused-root`, as `--repo`, `--from` or a typed repository it
+is `bad-args`, guided the question again. The records' details and the guided texts are 04's.
+
 `config.WriteDoc` writes beside the file and renames, so an interrupted run leaves the old file or the new.
 
 ## The practice repository

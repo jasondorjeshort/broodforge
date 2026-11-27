@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package setup
+
+// The guided texts for the external tests, by 04 id (guided_test.go asserts the run's stderr
+// against them), and wrap, which a table text is printed through.
+var Texts = map[string]string{
+	"S0.intro":         textIntro,
+	"S0.stopped":       textStopped,
+	"S0.failed":        textFailed,
+	"S0.number":        textNumber,
+	"S0.number-r":      textNumberR,
+	"S0.yesno":         textYesNo,
+	"S1.ask":           textRootAsk,
+	"S1.temp":          textTemp,
+	"S1.gittree":       textGitTree,
+	"S1.root":          textRoot,
+	"S1.repo":          textRepoAsk,
+	"S1.repo-secret":   textRepoSecret,
+	"S1.key":           textKeyAbout,
+	"S2.ask":           textAppAsk,
+	"S2.question":      textAppQuestion,
+	"S2.create":        textAppCreate,
+	"S3.about":         textTokenAbout,
+	"S3.where":         textTokenWhere,
+	"S3.again":         textTokenAgain,
+	"S3.shape":         textTokenShape,
+	"S3.refused":       textTokenRefused,
+	"S3.offline":       textTokenOffline,
+	"S3.ok":            textTokenOK,
+	"S3.stored":        textTokenStored,
+	"S3.stale":         textTokenStale,
+	"5d":               textRoleWho,
+	"S4.none":          textNoneHead,
+	"S4.none-perms":    textNonePerms,
+	"S4.pick":          textPickGuildHead,
+	"S5.what":          textChannelsWhat,
+	"S5.makes":         textChannelsMakes,
+	"S5.picks":         textChannelsPicks,
+	"S5.lobby":         textPickLobby,
+	"S5.notice":        textPickNotice,
+	"S5.sessions":      textPickSessions,
+	"S5.ended":         textPickEnded,
+	"S5.ended-same":    textPickEndedSame,
+	"S5.notice-same":   textPickNoticeSame,
+	"S1.tilde":         textTilde,
+	"S1.home":          textHome,
+	"role-later":       textRoleAskLater,
+	"S5.perms":         textPickPerms,
+	"S5.cannot":        textCannotUse,
+	"S5.hold":          textRoleHold,
+	"S5.head-channels": textHeadChannels,
+	"S5.head-roles":    textHeadRoles,
+	"S1.token":         textPushToken,
+	"S1.repo-ok-p":     textRepoOKPractice,
+	"S1.repo-ok-p2":    textRepoOKPracticeNext,
+	"S8.ok":            textCheckOK,
+	"title":            textTitle,
+}
+
+// Wrap is wrap.
+var Wrap = wrap

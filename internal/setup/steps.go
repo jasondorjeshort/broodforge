@@ -55,15 +55,18 @@ func nextText(service bool, host string) string {
 
 // HostCommand is the prefix of every host command a text prints, setup's and the bot's alike:
 // the running binary's own path (never a bare broodforge, which is on no PATH; "broodforge"
-// only when the system cannot say), then `--root <root>`, both double-quoted when they hold a
-// space. The root is always given: no command but setup has a default root (without --root or
-// BROODFORGE_ROOT every other command refuses `no instance root`).
+// only when the system cannot say), then `--root <root>`, both with forward slashes and
+// double-quoted when they hold a space. The root is always given: no command but setup has a
+// default root (without --root or BROODFORGE_ROOT every other command refuses `no instance
+// root`). Forward slashes run as written in Git Bash, PowerShell and cmd alike, where a
+// backslash is eaten by bash; a line opening with a quoted path runs in PowerShell only after
+// `& `, which 04's S11.space says where such a line is printed on its own.
 func HostCommand(root string) string {
 	exe, err := os.Executable()
 	if err != nil {
 		exe = "broodforge"
 	}
-	cmd := quoteSpace(exe)
+	cmd := quoteSpace(filepath.ToSlash(exe))
 	if root != "" {
 		cmd += " --root " + quoteSpace(filepath.ToSlash(root))
 	}
@@ -106,7 +109,7 @@ var rootDirs = []string{"config/projects", "data", "credentials", "projects", "s
 
 // stepRoot makes the root's directories and data/store.sqlite with its migrations.
 func stepRoot(_ context.Context, s *State) (Line, error) {
-	if msg := s.tempRoot(); msg != "" {
+	if msg, _ := s.rootRefusal(); msg != "" {
 		// Under --check; a run that writes is refused before the bind (Run).
 		return fix("root", msg), refused("root", msg)
 	}
@@ -133,6 +136,9 @@ func stepRoot(_ context.Context, s *State) (Line, error) {
 	if _, err := s.openStore(); err != nil {
 		return Line{}, toControl(err)
 	}
+	s.title(1)
+	s.say(fmt.Sprintf(textRoot, s.root))
+	s.sayWrapped(fmt.Sprintf(textRootLog, logPath(s.root)))
 	return ok("root", s.root), nil
 }
 
@@ -444,6 +450,8 @@ func (s *State) newKey(path string) (Line, error) {
 	if err != nil {
 		return Line{}, toControl(err)
 	}
+	s.title(3)
+	s.say(textKeyAbout)
 	return Line{Result: ResultOK, Step: "key", Detail: "created", Key: key, Path: path,
 		After: func() error { return s.prompt.Pause(textKeyPause) }}, nil
 }
@@ -664,7 +672,11 @@ func stepGitCredential(_ context.Context, s *State) (Line, error) {
 		if s.opt.Yes {
 			return deferred, nil // Enter, the shown default
 		}
-		value, err := s.prompt.Hidden(gitCredentialPrompt(s.pushURL(pdoc)))
+		if s.asking() {
+			s.title(9)
+			s.say(fmt.Sprintf(textPushToken, orDash(s.pushURL(pdoc))) + "\n")
+		}
+		value, err := s.prompt.Hidden(step, gitCredentialPrompt(s.pushURL(pdoc)))
 		if err != nil {
 			return Line{}, err
 		}
@@ -684,7 +696,7 @@ func stepGitCredential(_ context.Context, s *State) (Line, error) {
 	// `setup git-credential`: the one secret of this command, hidden on a terminal, else stdin.
 	var value string
 	if s.prompt.tty {
-		value, err = s.prompt.Hidden(gitCredentialPrompt(s.pushURL(pdoc)))
+		value, err = s.prompt.Hidden(step, gitCredentialPrompt(s.pushURL(pdoc)))
 	} else {
 		value, err = s.prompt.All()
 	}
@@ -786,6 +798,7 @@ func stepProject(ctx context.Context, s *State) (Line, error) {
 			return s.afterClone(ctx, pdoc, canonical, ok(step, canonical+"  "+s.repoURL), nil)
 		}
 		if msg, empty := emptyClone(ctx, have, canonical); empty {
+			s.covered = true // S1.repo-empty is the record itself
 			return fix(step, msg), refused(step, msg)
 		}
 		if pdoc.String("repo", "defaultBranch") == "" && !s.check {
@@ -801,6 +814,10 @@ func stepProject(ctx context.Context, s *State) (Line, error) {
 		url, err := s.prompt.Prompt("repo", "repo", textRepo, "")
 		if err != nil {
 			return Line{}, err
+		}
+		url = expandHome(url, s.env.Home)
+		if tildeLeft(url) {
+			return Line{}, control.NewError("bad-args", url+": "+fmt.Sprintf(recordTilde, "it"))
 		}
 		if err := checkRepoURL(url); err != nil {
 			return Line{}, err
@@ -926,10 +943,12 @@ func (s *State) clone(ctx context.Context, id string, pdoc *config.Doc, url, can
 		if errors.As(err, &ge) {
 			msg = ge.Message
 		}
+		s.repoRefusal(fmt.Sprintf(textRepoClone, url, strings.TrimSuffix(control.OneLine(msg), "."), HostCommand(s.root)), url)
 		msg += "; add the token with setup git-credential and rerun"
 		return fix(step, msg), refused(step, msg)
 	}
 	if msg, empty := emptyClone(ctx, url, canonical); empty {
+		s.covered = true // S1.repo-empty is the record itself
 		// The clone this run made goes again, so the next run clones anew once the repository
 		// has a commit; its repo.//url stays for that run.
 		_ = os.RemoveAll(canonical)
@@ -953,9 +972,95 @@ func (s *State) afterClone(ctx context.Context, pdoc *config.Doc, canonical stri
 	}
 	if refusal != "" {
 		msg := "the bot cannot push to " + url + ": " + refusal
+		text := fmt.Sprintf(textRepoPush, url, strings.TrimSuffix(refusal, "."))
+		if strings.HasPrefix(strings.ToLower(url), "https://") {
+			text = fmt.Sprintf(textRepoPushHTTPS, url, strings.TrimSuffix(refusal, "."), HostCommand(s.root))
+		}
+		s.repoRefusal(text, url)
 		return fix("project", msg), refused("project", msg)
 	}
+	if l.Result == ResultOK {
+		s.repoOK(pdoc, url)
+	}
 	return l, nil
+}
+
+// repoRefusal prints a project refusal's text (S1.repo-clone, S1.repo-push, S1.repo-push-https),
+// then S1.repo-ssh when the address is an SSH one; S0.failed is not printed after it.
+func (s *State) repoRefusal(text, url string) {
+	if !s.proseOn() {
+		return
+	}
+	s.covered = true
+	s.title(9)
+	s.sayWrapped(text)
+	if host := sshHost(url); host != "" {
+		s.sayWrapped(fmt.Sprintf(textRepoSSH, host))
+	}
+}
+
+// repoOK is S1.repo-ok after the clone and the push check passed: the first line, then the
+// second by case, the practice repository, a folder, an address, an address on GitHub with a
+// token stored.
+func (s *State) repoOK(pdoc *config.Doc, origin string) {
+	if !s.proseOn() {
+		return
+	}
+	s.title(9)
+	if s.isPractice(origin) {
+		s.sayWrapped(fmt.Sprintf(textRepoOKPractice, origin))
+		s.sayWrapped(fmt.Sprintf(textRepoOKPracticeNext, s.instance))
+		return
+	}
+	name := pdoc.String("name")
+	if name == "" {
+		name = RepoName(origin)
+	}
+	s.sayWrapped(fmt.Sprintf(textRepoOK, name, pdoc.String("repo", "defaultBranch"), origin))
+	switch {
+	case !isAddress(origin):
+		s.sayWrapped(fmt.Sprintf(textRepoOKFolder, s.instance))
+	default:
+		s.sayWrapped(fmt.Sprintf(textRepoOKAddress, s.instance))
+		if pdoc.String("repo", "forge") == config.ForgeGitHub && pdoc.String("repo", "gitCredentialId") != "" {
+			s.sayWrapped(textRepoOKGitHub)
+		}
+	}
+}
+
+// isAddress reports whether a repository is named by an address (a URL, or git's scp-like
+// user@host:path) rather than a folder on this computer.
+func isAddress(u string) bool {
+	if strings.HasPrefix(strings.ToLower(u), "file://") {
+		return false
+	}
+	return strings.Contains(u, "://") || sshHost(u) != ""
+}
+
+// sshHost is the host of an SSH address (ssh://[user@]host[:port]/path, or git's scp-like
+// [user@]host:path, a colon before any slash and more than one letter before it, so a drive
+// letter is no host); "" for any other.
+func sshHost(u string) string {
+	if rest, ok := strings.CutPrefix(u, "ssh://"); ok {
+		host, _, _ := strings.Cut(rest, "/")
+		if i := strings.LastIndex(host, "@"); i >= 0 {
+			host = host[i+1:]
+		}
+		host, _, _ = strings.Cut(host, ":")
+		return host
+	}
+	if strings.Contains(u, "://") {
+		return ""
+	}
+	i := strings.Index(u, ":")
+	if i <= 1 || strings.ContainsAny(u[:i], `/\`) {
+		return ""
+	}
+	host := u[:i]
+	if j := strings.LastIndex(host, "@"); j >= 0 {
+		host = host[j+1:]
+	}
+	return host
 }
 
 // pushCheck runs git.PushCheck from canonical: the default branch's tip to
@@ -1190,6 +1295,12 @@ func stepCheck(ctx context.Context, s *State) (Line, error) {
 			if err := s.emit(ok(step, e.Text)); err != nil {
 				return Line{}, err
 			}
+		}
+		// S8.ok closes a run that guided the owner through something; a rerun on a finished
+		// root, which titled no step, stays records alone.
+		if s.titled != nil {
+			s.title(10)
+			s.say(textCheckOK)
 		}
 		return ok(step, echoes[len(echoes)-1].Text), nil
 	}

@@ -48,7 +48,10 @@ type FakeScript struct {
 type FakeApp struct {
 	ID    string `json:"id"`
 	BotID string `json:"botId"`
-	Flags uint64 `json:"flags,omitempty"`
+	// Name is the application's name and BotName its bot user's; "" is none.
+	Name    string `json:"name,omitempty"`
+	BotName string `json:"botName,omitempty"`
+	Flags   uint64 `json:"flags,omitempty"`
 	// OwnerID is the application's owner; "" names none.
 	OwnerID string `json:"ownerId,omitempty"`
 	// RefusePatch refuses PATCH /applications/@me, as Discord does for some applications.
@@ -86,6 +89,12 @@ type FakeChannel struct {
 	Parent   string `json:"parent,omitempty"`
 	// Viewers are the member ids a private channel (@everyone denied the view) shows to.
 	Viewers []string `json:"viewers,omitempty"`
+	// Voice makes it a voice channel (type 2), neither text nor category.
+	Voice bool `json:"voice,omitempty"`
+	// Deny is the permissions the channel's @everyone overwrite denies (the bot loses them
+	// there unless a role of its allows them back); Topic is a text channel's topic.
+	Deny  uint64 `json:"deny,omitempty"`
+	Topic string `json:"topic,omitempty"`
 }
 
 // FakeRole is a role.
@@ -94,6 +103,8 @@ type FakeRole struct {
 	Name        string `json:"name"`
 	Position    int    `json:"position"`
 	Permissions uint64 `json:"permissions"`
+	// Bot marks the bot's own managed role, the one Discord makes when the bot joins.
+	Bot bool `json:"bot,omitempty"`
 }
 
 // FakeSetup is a FakeScript behind a lock, written back to its file after each call.
@@ -135,6 +146,22 @@ func (f *FakeSetup) API(token string) (SetupAPI, error) {
 		return nil, err
 	}
 	return &setupAPI{r: &fakeREST{f: f, token: token}}, nil
+}
+
+// Edit changes the world under the lock, as the owner's hand in the server while setup runs,
+// and writes it back to its file.
+func (f *FakeSetup) Edit(fn func(s *FakeScript)) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fn(&f.s)
+	if f.path == "" {
+		return nil
+	}
+	b, err := json.MarshalIndent(f.s, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(f.path, append(b, '\n'), 0o600)
 }
 
 // fakeREST is setupREST over the script.
@@ -203,7 +230,7 @@ func sfID(s string) snowflake.ID {
 
 // botPerms is the bot's guild permissions and highest role position in g.
 func (s *FakeScript) botPerms(g *FakeGuild) (dg.Permissions, int) {
-	roles, held := g.dgRoles(), []snowflake.ID{}
+	roles, held := g.dgRoles(s.Application.BotID), []snowflake.ID{}
 	high := 0
 	for _, id := range g.BotRoles {
 		held = append(held, sfID(id))
@@ -216,24 +243,40 @@ func (s *FakeScript) botPerms(g *FakeGuild) (dg.Permissions, int) {
 	return channelPerms(sfID(g.ID), roles, held, sfID(s.Application.BotID), nil), high
 }
 
-func (g *FakeGuild) dgRoles() []dg.Role {
+func (g *FakeGuild) dgRoles(botID string) []dg.Role {
 	out := make([]dg.Role, 0, len(g.Roles))
 	for _, r := range g.Roles {
-		out = append(out, dg.Role{ID: sfID(r.ID), GuildID: sfID(g.ID), Name: r.Name, Position: r.Position, Permissions: dg.Permissions(r.Permissions)})
+		role := dg.Role{ID: sfID(r.ID), GuildID: sfID(g.ID), Name: r.Name, Position: r.Position, Permissions: dg.Permissions(r.Permissions)}
+		if r.Bot {
+			bot := sfID(botID)
+			role.Managed, role.Tags = true, &dg.RoleTag{BotID: &bot}
+		}
+		out = append(out, role)
 	}
 	return out
 }
 
 func (g *FakeGuild) channel(c FakeChannel) (dg.GuildChannel, error) {
 	t, parent := 0, "null"
-	if c.Category {
+	switch {
+	case c.Category:
 		t = int(dg.ChannelTypeGuildCategory)
+	case c.Voice:
+		t = int(dg.ChannelTypeGuildVoice)
 	}
 	if c.Parent != "" {
 		parent = strconv.Quote(c.Parent)
 	}
 	raw := `{"id":` + strconv.Quote(c.ID) + `,"type":` + strconv.Itoa(t) + `,"guild_id":` + strconv.Quote(g.ID) +
-		`,"name":` + strconv.Quote(c.Name) + `,"parent_id":` + parent + `}`
+		`,"name":` + strconv.Quote(c.Name) + `,"parent_id":` + parent
+	if c.Deny != 0 {
+		raw += `,"permission_overwrites":[{"id":` + strconv.Quote(g.ID) + `,"type":0,"allow":"0","deny":"` +
+			strconv.FormatUint(c.Deny, 10) + `"}]`
+	}
+	if c.Topic != "" {
+		raw += `,"topic":` + strconv.Quote(c.Topic)
+	}
+	raw += `}`
 	var u dg.UnmarshalChannel
 	if err := json.Unmarshal([]byte(raw), &u); err != nil {
 		return nil, err
@@ -248,7 +291,8 @@ func (g *FakeGuild) channel(c FakeChannel) (dg.GuildChannel, error) {
 func (r *fakeREST) GetBotApplicationInfo(...rest.RequestOpt) (*dg.Application, error) {
 	var app *dg.Application
 	err := r.do("GetBotApplicationInfo", func(s *FakeScript) error {
-		app = &dg.Application{ID: sfID(s.Application.ID), Bot: &dg.User{ID: sfID(s.Application.BotID)},
+		app = &dg.Application{ID: sfID(s.Application.ID), Name: s.Application.Name,
+			Bot:   &dg.User{ID: sfID(s.Application.BotID), Username: s.Application.BotName},
 			Flags: dg.ApplicationFlags(s.Application.Flags)}
 		if s.Application.OwnerID != "" {
 			app.Owner = &dg.User{ID: sfID(s.Application.OwnerID)}
@@ -304,7 +348,7 @@ func (r *fakeREST) GetGuild(id snowflake.ID, _ bool, _ ...rest.RequestOpt) (*dg.
 		if err != nil {
 			return err
 		}
-		out = &dg.RestGuild{Guild: dg.Guild{ID: id, Name: g.Name, OwnerID: sfID(g.OwnerID)}, Roles: g.dgRoles()}
+		out = &dg.RestGuild{Guild: dg.Guild{ID: id, Name: g.Name, OwnerID: sfID(g.OwnerID)}, Roles: g.dgRoles(s.Application.BotID)}
 		return nil
 	})
 	return out, err
@@ -324,7 +368,7 @@ func (r *fakeREST) GetRoles(id snowflake.ID, _ ...rest.RequestOpt) ([]dg.Role, e
 			g.OwnerRoles = append(g.OwnerRoles, rid)
 			g.OwnerMakesRole = ""
 		}
-		out = g.dgRoles()
+		out = g.dgRoles(s.Application.BotID)
 		return nil
 	})
 	return out, err

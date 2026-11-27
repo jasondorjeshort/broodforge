@@ -375,6 +375,13 @@ func TestProofSetupDryRun(t *testing.T) {
 	if r.Code != 2 || !strings.HasPrefix(r.Stderr, `error: usage: setup: --discord "bogus": want live or dry-run`) {
 		t.Errorf("--discord bogus: exit %d %q", r.Code, r.Stderr)
 	}
+	// --guided excludes --yes, --check and --json (decisions/0027-setup-guided.md, The guided run).
+	for _, f := range [][]string{{"--yes"}, {"--check"}, {"--json"}} {
+		r = w.run(t, append([]string{"setup", "--guided", "--root", root}, f...)...)
+		if r.Code != 2 || !strings.Contains(r.Stderr, "usage") || !strings.Contains(r.Stderr, "setup: --guided and "+f[0]+" exclude each other") {
+			t.Errorf("--guided %s: exit %d %q", f[0], r.Code, r.Stderr)
+		}
+	}
 
 	// A script that does not parse: refused bad-args when read, so a pass proves it unread.
 	bad := filepath.Join(w.dir, "not-a-script.json")
