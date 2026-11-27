@@ -451,6 +451,15 @@ func (s *State) importExport() error {
 		return toControl(err)
 	}
 	for _, w := range wrote {
+		// The relay key never travels (05-debug-interface-credentials.md, The relay key and
+		// Claude's terms): an export that had it on says so on stderr, as a waiting fix's note
+		// does, but not under --json, whose stderr is the wire object only.
+		if text := w.RelayWarning(filepath.ToSlash(s.opt.From)); text != "" && s.env.Stderr != nil && !s.opt.JSON {
+			fmt.Fprintln(s.env.Stderr, "warning: "+text)
+		}
+		if w.NotWritten {
+			continue
+		}
 		if len(w.Keys) > 0 || len(w.Ignored) == 0 {
 			s.imported = append(s.imported, w.String())
 		}

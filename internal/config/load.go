@@ -182,7 +182,31 @@ func LoadDir(dir string, exists CredentialExists) (*Config, error) {
 	c.Files = append(c.Files, projectFiles...)
 	c.capTimeouts(ipath, projectFiles)
 	c.landWarnings()
+	c.relayWarnings(ipath)
 	return c, nil
+}
+
+// The relay key's warnings (05-debug-interface-credentials.md, The relay key and Claude's terms;
+// wording pending the owner's review, 2026-11-27): the terms while the key is on, and the
+// same-account gap for members' credentials on that backend (ADR 0022, Amendments from the login
+// relay's build, Costs). config check, config reload and serve print every load warning.
+const (
+	RelayTermsWarning = "relay.loginByDirectMessage is on: members sign in through Discord, and the operator answers for " +
+		"Anthropic's terms (https://code.claude.com/docs/en/legal-and-compliance)"
+	RelayGapWarning = "relay.loginByDirectMessage is on with spawn.backend same-account: any session on this host can read " +
+		"every signed-in member's credential files"
+)
+
+// relayWarnings adds the relay key's warnings while it is on: the terms always, the gap on a
+// same-account backend only.
+func (c *Config) relayWarnings(ipath string) {
+	if !c.Instance.Relay.LoginByDirectMessage {
+		return
+	}
+	c.Warnings = append(c.Warnings, Problem{File: ipath, Message: RelayTermsWarning})
+	if c.Instance.Spawn.Backend == BackendSameAccount {
+		c.Warnings = append(c.Warnings, Problem{File: ipath, Message: RelayGapWarning})
+	}
 }
 
 // landWarnings is the first `config check` warning of the ADR 0028 companion: a main project's

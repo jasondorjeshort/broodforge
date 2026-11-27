@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -186,6 +187,71 @@ func TestEngineLoginStatus(t *testing.T) {
 	}
 	if err := EngineLoginStatus(filepath.Join(dir, "no-such-engine"), dir); code(err) != CodeSpawnFailed {
 		t.Errorf("missing engine: %v", err)
+	}
+}
+
+// TestEngineLoginStdinLeftOpen: a stdin that gives the code and then stays open (the relay's, as
+// C25's runs had it) does not hold the return: good-code exits 0 and EngineLogin returns nil
+// within loginWaitDelay, not os/exec's ErrWaitDelay after it.
+func TestEngineLoginStdinLeftOpen(t *testing.T) {
+	engine := loginStandin(t)
+	dir := t.TempDir()
+	pr, pw := io.Pipe()
+	defer pr.Close()
+	go func() { _, _ = io.WriteString(pw, "good-code\n") }() // and never closed
+	var out bytes.Buffer
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() { done <- EngineLogin(context.Background(), engine, dir, pr, &out, &out) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("EngineLogin with stdin left open: %v", err)
+		}
+		if d := time.Since(start); d >= loginWaitDelay {
+			t.Errorf("returned after %v, not within %v", d, loginWaitDelay)
+		}
+	case <-time.After(loginWaitDelay + 10*time.Second):
+		t.Fatal("EngineLogin did not return with stdin left open")
+	}
+	if !signedIn(dir) {
+		t.Error("good-code left no standin-login.json")
+	}
+}
+
+// TestEngineLoginBackend: the backends' login methods (P51): same-account runs the stand-in
+// with its engine.path, refuses spawn-failed without one; the held Linux backend refuses both
+// preflight-backend: held.
+func TestEngineLoginBackend(t *testing.T) {
+	engine := loginStandin(t)
+	dir := t.TempDir()
+	b, err := NewSameAccount(Config{Backend: NameSameAccount, EnginePath: engine})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := b.EngineLogin(context.Background(), dir, strings.NewReader("good-code\n"), &out, &out); err != nil {
+		t.Fatalf("EngineLogin: %v", err)
+	}
+	if err := b.EngineLoginStatus(dir); err != nil {
+		t.Errorf("EngineLoginStatus after good-code: %v", err)
+	}
+	unset, err := NewSameAccount(Config{Backend: NameSameAccount})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unset.EngineLogin(context.Background(), dir, strings.NewReader(""), &out, &out); code(err) != CodeSpawnFailed {
+		t.Errorf("no engine.path: %v", err)
+	}
+	if err := unset.EngineLoginStatus(dir); code(err) != CodeSpawnFailed {
+		t.Errorf("no engine.path, status: %v", err)
+	}
+	var held Backend = LinuxSudoBwrap{}
+	if err := held.EngineLogin(context.Background(), dir, strings.NewReader(""), &out, &out); code(err) != CodeBackendHeld {
+		t.Errorf("held EngineLogin: %v", err)
+	}
+	if err := held.EngineLoginStatus(dir); code(err) != CodeBackendHeld {
+		t.Errorf("held EngineLoginStatus: %v", err)
 	}
 }
 

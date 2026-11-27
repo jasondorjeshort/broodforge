@@ -5,6 +5,7 @@ package spawn
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,6 +79,12 @@ type Backend interface {
 	// helper the bot's push names. Both are under <bf>/share.
 	HooksDir() string
 	Askpass() string
+	// EngineLogin runs the engine's `auth login` for a subscription's config directory on three
+	// pipes (C25's shape, the login relay's: ADR 0022, Amendments from the login relay's build);
+	// cancelling ctx kills it. EngineLoginStatus runs `auth status` there and reads its exit
+	// code alone. Both are login.go's functions with the backend's engine path.
+	EngineLogin(ctx context.Context, configDir string, stdin io.Reader, stdout, stderr io.Writer) error
+	EngineLoginStatus(configDir string) error
 }
 
 // Config is what a backend needs from the instance config; spawn does not import config.

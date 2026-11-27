@@ -102,6 +102,7 @@ func (b *bot) reload(_ context.Context, _ *control.Call) (json.RawMessage, error
 		return nil, control.NewError(CodeReloadNeedsRestart, err.Error())
 	}
 	if len(keys) == 0 && b.lastGoodAt() == nil {
+		b.applyRelayKey(c)
 		return json.Marshal(reloaded{Result: "reloaded", Warnings: warningTexts(c)}) // nothing changed: no event, no write
 	}
 	if keys == nil {
@@ -114,11 +115,27 @@ func (b *bot) reload(_ context.Context, _ *control.Call) (json.RawMessage, error
 	b.mu.Lock()
 	b.cfg, b.lastGood = c, nil
 	b.mu.Unlock()
+	b.applyRelayKey(c)
 	r := reloaded{Result: "reloaded", Warnings: warningTexts(c)}
 	if changed != "" {
 		r.Changed = &changed
 	}
 	return json.Marshal(r)
+}
+
+// applyRelayKey is the relay's "off is off" at a reload (ADR 0022, Amendments from the login relay's
+// build, Bounds): a configuration that leaves relay.loginByDirectMessage false switches the relay
+// off, so no new login starts, then cancels every relayed login in flight (relay-off), each ended
+// before the reload answers; one that has it true switches it on.
+func (b *bot) applyRelayKey(c *config.Config) {
+	if b.relay == nil {
+		return
+	}
+	on := c.Instance.Relay.LoginByDirectMessage
+	b.relay.SetEnabled(on)
+	if !on {
+		b.relay.CancelAll(credentials.ReasonRelayOff)
+	}
 }
 
 // reloaded is config reload's result; Changed is null when no key changed. Warnings are

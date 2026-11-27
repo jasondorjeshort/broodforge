@@ -75,7 +75,7 @@ VALUES ('1001', 'Broodforge Owner Test', 'owner@broodforge.invalid', 'owner', '2
 		t.Fatal(err)
 	}
 	reg := control.NewRegistry()
-	cli.CredentialHandlers(svc)(reg)
+	cli.CredentialHandlers(svc, nil)(reg)
 	srv, err := control.Listen(addr, reg)
 	if err != nil {
 		t.Fatal(err)

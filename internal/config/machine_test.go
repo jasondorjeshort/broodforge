@@ -8,14 +8,17 @@ import (
 	"testing"
 
 	"github.com/jasondorjeshort/broodforge/internal/config"
+	"github.com/jasondorjeshort/broodforge/internal/spawn/spawntest"
 )
 
 // readMachine is the real reader, kept before TestMain replaces it.
 var readMachine = config.MachineLiterals
 
 // TestMain empties the machine literals, so no test here depends on the machine's user and host
-// names.
+// names. It also makes this test binary the stand-in engine when setup's engine step runs it with
+// spawntest.Env set (relay_import_test.go's setup --from case).
 func TestMain(m *testing.M) {
+	spawntest.Main()
 	config.MachineLiterals = func() []config.MachineLiteral { return nil }
 	os.Exit(m.Run())
 }

@@ -43,7 +43,7 @@ func TestProofBotTokenAndLiveRefusals(t *testing.T) {
 		t.Errorf("show --json: %d %q", r.Code, r.Stdout)
 	}
 	want(t, run("credential", "login", id), 1, "", "error: bad-kind: "+id+" is the instance's bot-token credential; it has no login\n")
-	want(t, run("credential", "login", id, "--relay"), 1, "", "error: not-built: credential login --relay: the direct-message login relay (ADR 0022) is not built yet; run credential login "+id+" and finish the login on the host\n")
+	want(t, run("credential", "login", id, "--relay"), 2, "", "error: usage: credential login: flag provided but not defined: -relay\n")
 	want(t, runStdin(t, env, token, "--root", root, "credential", "add", "--instance", "--user", "1001", "--kind", "bot-token", "--label", "b"), 2, "",
 		"error: usage: credential add: --instance and --user are exclusive\n")
 	want(t, runStdin(t, env, token, "--root", root, "credential", "add", "--user", "1001", "--kind", "bot-token", "--label", "b"), 1, "",

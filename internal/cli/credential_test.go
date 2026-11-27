@@ -50,7 +50,7 @@ VALUES ('1001', 'A', 'a@example.com', 'A', '2026-10-16T00:00:00Z')`)
 		t.Fatal(err)
 	}
 	reg := control.NewRegistry()
-	cli.CredentialHandlers(svc)(reg)
+	cli.CredentialHandlers(svc, nil)(reg)
 	srv, err := control.Listen(addr, reg)
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestProofCredentials(t *testing.T) {
 	if err := json.Unmarshal([]byte(r.Stdout), &rec); err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []string{"id", "kind", "provider", "user", "label", "status", "addedAt", "lastUsedAt", "storeRef", "meter"} {
+	for _, k := range []string{"id", "kind", "provider", "user", "label", "status", "addedAt", "lastUsedAt", "storeRef", "meter", "login"} {
 		if _, ok := rec[k]; !ok {
 			t.Errorf("show --json lacks %s", k)
 		}
@@ -101,7 +101,10 @@ func TestProofCredentials(t *testing.T) {
 	if string(rec["meter"]) != "null" {
 		t.Errorf("show --json: meter %s before any rate-limit event, want null", rec["meter"])
 	}
-	if len(rec) != 10 {
+	if string(rec["login"]) != "null" { // P51: no relayed login in flight
+		t.Errorf("show --json: login %s, want null", rec["login"])
+	}
+	if len(rec) != 11 {
 		t.Errorf("show --json has %d keys: %s", len(rec), r.Stdout)
 	}
 	want(t, clitest.Run(t, nil, "--root", root, "credential", "show", id), 0, id+"  api-key  1001  t  usable  -\n", "")

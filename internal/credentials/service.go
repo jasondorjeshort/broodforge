@@ -338,6 +338,18 @@ func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + 
 // credential-login event in the same transaction: no phase, since the event records the status
 // change (ADR 0021), actor host, details {"id","route":"host"}.
 func (s *Service) LoginDone(id string) (Record, error) {
+	return s.loginDone(id, actorHost, routeHost, audit.PhaseNone)
+}
+
+// The credential-login rows' routes: the host sign-in and the direct-message relay.
+const (
+	routeHost  = "host"
+	routeRelay = "relay"
+)
+
+// loginDone is LoginDone with the row's actor, route and phase: the host's (no phase) or the
+// relay's (the member, phase done: ADR 0021's rule for an action outside the store).
+func (s *Service) loginDone(id, actor, route string, phase audit.Phase) (Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, err := Show(s.st, id)
@@ -350,7 +362,7 @@ func (s *Service) LoginDone(id string) (Record, error) {
 	details, err := json.Marshal(struct {
 		ID    string `json:"id"`
 		Route string `json:"route"`
-	}{id, "host"})
+	}{id, route})
 	if err != nil {
 		return r, err
 	}
@@ -358,7 +370,7 @@ func (s *Service) LoginDone(id string) (Record, error) {
 		if _, err := tx.Exec("UPDATE credential SET status = ? WHERE id = ?", store.Text(StatusUsable), store.Text(id)); err != nil {
 			return err
 		}
-		_, err := s.aud.Append(tx, audit.Event{Kind: audit.KindCredentialLogin, Actor: actorHost, Registration: r.User, Details: details})
+		_, err := s.aud.Append(tx, audit.Event{Kind: audit.KindCredentialLogin, Phase: phase, Actor: actor, Registration: r.User, Details: details})
 		return err
 	})
 	if err != nil {

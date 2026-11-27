@@ -48,15 +48,46 @@ func loginCommand(ctx context.Context, enginePath, configDir string, args ...str
 // the caller's console does not reach it (the shape a bot uses: P48's companion, P51's relay).
 // Cancelling ctx kills it. A non-zero exit is an *exec.ExitError; a child that could not start
 // is a *Error with CodeSpawnFailed.
+//
+// A stdin that is not a file reaches the child through an OS pipe this function copies into,
+// started only once the child runs (so a reader's first Read means the child started), and the
+// return does not wait for that copy: a caller that keeps stdin open after the code (the relay,
+// as C25's runs did) gets the exit as soon as the child exits, not os/exec's WaitDelay later with
+// ErrWaitDelay. A copy still blocked on the caller's reader ends when the caller closes it.
 func EngineLogin(ctx context.Context, enginePath, configDir string, stdin io.Reader, stdout, stderr io.Writer) error {
 	cmd := loginCommand(ctx, enginePath, configDir, "auth", "login")
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.SysProcAttr = sysProcAttr()
 	cmd.WaitDelay = loginWaitDelay
+	var pr, pw *os.File
+	if f, ok := stdin.(*os.File); ok {
+		cmd.Stdin = f
+	} else if stdin != nil {
+		var err error
+		if pr, pw, err = os.Pipe(); err != nil {
+			return &Error{CodeSpawnFailed, err.Error()}
+		}
+		cmd.Stdin = pr
+	}
 	if err := cmd.Start(); err != nil {
+		if pr != nil {
+			_ = pr.Close()
+			_ = pw.Close()
+		}
 		return &Error{CodeSpawnFailed, err.Error()}
 	}
-	return cmd.Wait()
+	if pr != nil {
+		_ = pr.Close() // the child holds its own end
+		go func() {
+			_, _ = io.Copy(pw, stdin)
+			_ = pw.Close()
+		}()
+	}
+	err := cmd.Wait()
+	if pw != nil {
+		_ = pw.Close() // a copy still running fails at its next write
+	}
+	return err
 }
 
 // EngineLoginConsole runs `<enginePath> auth login` for configDir on the caller's own three
@@ -77,6 +108,24 @@ func EngineLoginConsole(ctx context.Context, enginePath, configDir string) (exit
 		return -1, &Error{CodeSpawnFailed, err.Error()}
 	}
 	return cmd.ProcessState.ExitCode(), nil
+}
+
+// EngineLogin is the package's EngineLogin with the backend's engine path (the login relay's
+// child, ADR 0022, Amendments from the login relay's build): the bot's own account runs it, so
+// the directory is the bot's. An unset engine.path is spawn-failed and starts nothing.
+func (s *SameAccount) EngineLogin(ctx context.Context, configDir string, stdin io.Reader, stdout, stderr io.Writer) error {
+	if s.c.EnginePath == "" {
+		return &Error{CodeSpawnFailed, "engine.path is not set"}
+	}
+	return EngineLogin(ctx, s.c.EnginePath, configDir, stdin, stdout, stderr)
+}
+
+// EngineLoginStatus is the package's EngineLoginStatus with the backend's engine path.
+func (s *SameAccount) EngineLoginStatus(configDir string) error {
+	if s.c.EnginePath == "" {
+		return &Error{CodeSpawnFailed, "engine.path is not set"}
+	}
+	return EngineLoginStatus(s.c.EnginePath, configDir)
 }
 
 // OwnsDir reports whether dir, a directory, belongs to the caller's account: on Unix its uid is

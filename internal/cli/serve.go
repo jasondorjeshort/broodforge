@@ -80,6 +80,7 @@ type bot struct {
 	st         *store.Store
 	aud        *audit.Writer
 	creds      *credentials.Service
+	relay      *credentials.Relay // the login relay's login half, in memory; CancelAll at the stop
 	backend    spawn.Backend
 	svc        *session.Service
 	adapter    *discord.Adapter
@@ -187,6 +188,11 @@ func runServe(_ context.Context, env *Env) error {
 }
 
 func (b *bot) close() {
+	// Every relayed login ends first (shutdown), its child killed and its row written while the
+	// store and the gateway are still open; nothing of one survives the stop.
+	if b.relay != nil {
+		b.relay.CancelAll(credentials.ReasonShutdown)
+	}
 	if b.gateway != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		b.gateway.Close(ctx)
@@ -348,6 +354,11 @@ func startBot(env *Env) (*bot, error) {
 		Spawn: b.backend}); err != nil {
 		return fail(stepCredentials, credentialError(err))
 	}
+	// The login relay (ADR 0022, Amendments from the login relay's build): built whatever
+	// relay.loginByDirectMessage says, since a reload may switch it on; only a member's
+	// /credential login with the key on starts a login. Its warnings are the load's, above.
+	b.relay = credentials.NewRelay(b.creds, b.backend, nil)
+	b.relay.SetEnabled(c.Instance.Relay.LoginByDirectMessage)
 
 	// (7) Reconciliation (ADR 0021): instance-started, then the report's events after it.
 	if err := b.started(); err != nil {
@@ -677,7 +688,7 @@ func (b *bot) started() error {
 // does not register (audit, usage, reconcile, session list, register list|show) read the
 // store file (cli.go, execute).
 func (b *bot) register(reg *control.Registry) {
-	CredentialHandlers(b.creds)(reg)
+	CredentialHandlers(b.creds, b.relay)(reg)
 	WorktreeHandlers(b.wt)(reg)
 	SessionHandlers(b.svc)(reg)
 	DiscordHandlers(b.adapter, b.svc)(reg)

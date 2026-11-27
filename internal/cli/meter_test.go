@@ -30,7 +30,7 @@ VALUES ('cred-a', 'api-key', 'anthropic', NULL, 'l', 'usable', '2026-10-30T00:00
 	const record = `{"id":"cred-a","kind":"api-key","provider":"anthropic","user":null,"label":"l","status":"usable","addedAt":"2026-10-30T00:00:00Z","lastUsedAt":null,"storeRef":"cred-a",`
 	want(t, clitest.Run(t, nil, "--root", root, "usage", "--credential", "cred-a"), 0, total+"meter  -\n", "")
 	want(t, clitest.Run(t, nil, "--root", root, "--json", "usage", "--credential", "cred-a"), 0, totalJSON+`{"meter":null}`+"\n", "")
-	want(t, clitest.Run(t, nil, "--root", root, "credential", "show", "cred-a", "--json"), 0, record+`"meter":null}`+"\n", "")
+	want(t, clitest.Run(t, nil, "--root", root, "credential", "show", "cred-a", "--json"), 0, record+`"meter":null,"login":null}`+"\n", "")
 
 	if err := store.SaveMeter(s, store.MeterRow{Credential: "cred-a", SeenAt: "2026-10-30T12:00:00Z", Session: "s0001",
 		Status: "allowed", RateLimitType: "five_hour", HasFiveHour: true, FiveHourUtilization: 0.16, FiveHourResetsAt: 1792141200,
@@ -40,7 +40,7 @@ VALUES ('cred-a', 'api-key', 'anthropic', NULL, 'l', 'usable', '2026-10-30T00:00
 	const meter = `{"status":"allowed","rateLimitType":"five_hour","fiveHour":{"utilization":0.16,"resetsAt":1792141200},"sevenDay":{"utilization":0.04,"resetsAt":1792728000},"overageStatus":"rejected","isUsingOverage":false,"seenAt":"2026-10-30T12:00:00Z","session":"s0001"}`
 	want(t, clitest.Run(t, nil, "--root", root, "usage", "--credential", "cred-a"), 0, total+"meter  0.16  0.04  allowed  2026-10-30T12:00:00Z\n", "")
 	want(t, clitest.Run(t, nil, "--root", root, "--json", "usage", "--credential", "cred-a"), 0, totalJSON+`{"meter":`+meter+"}\n", "")
-	want(t, clitest.Run(t, nil, "--root", root, "credential", "show", "cred-a", "--json"), 0, record+`"meter":`+meter+"}\n", "")
+	want(t, clitest.Run(t, nil, "--root", root, "credential", "show", "cred-a", "--json"), 0, record+`"meter":`+meter+`,"login":null}`+"\n", "")
 	want(t, clitest.Run(t, nil, "--root", root, "credential", "show", "cred-a"), 0, "cred-a  api-key  -  l  usable  -\n", "")
 	// Another filter prints no meter line.
 	want(t, clitest.Run(t, nil, "--root", root, "usage", "--session", "s0001"), 0, total, "")
@@ -65,7 +65,7 @@ VALUES ('cred-a', 'api-key', 'anthropic', NULL, 'l', 'usable', '2026-10-30T00:00
 		}
 		want(t, clitest.Run(t, nil, "--root", root, "usage", "--credential", "cred-a"), 0, total+c.text, "")
 		want(t, clitest.Run(t, nil, "--root", root, "--json", "usage", "--credential", "cred-a"), 0, totalJSON+`{"meter":`+c.json+"}\n", "")
-		want(t, clitest.Run(t, nil, "--root", root, "credential", "show", "cred-a", "--json"), 0, record+`"meter":`+c.json+"}\n", "")
+		want(t, clitest.Run(t, nil, "--root", root, "credential", "show", "cred-a", "--json"), 0, record+`"meter":`+c.json+`,"login":null}`+"\n", "")
 	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)

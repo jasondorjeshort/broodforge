@@ -2,7 +2,10 @@
 
 package spawn
 
-import "context"
+import (
+	"context"
+	"io"
+)
 
 // LinuxSudoBwrap is the droplet backend of ADR 0022 and its companion (sudo into bubblewrap,
 // the bind list, engine-entry). It is held until the droplet rows of the spike findings land
@@ -61,3 +64,11 @@ func (LinuxSudoBwrap) HooksDir() string { return "" }
 
 // Askpass is unknown until the backend is built.
 func (LinuxSudoBwrap) Askpass() string { return "" }
+
+// EngineLogin refuses: held (P14 runs it through the companion's subscription binds).
+func (LinuxSudoBwrap) EngineLogin(context.Context, string, io.Reader, io.Writer, io.Writer) error {
+	return held()
+}
+
+// EngineLoginStatus refuses: held.
+func (LinuxSudoBwrap) EngineLoginStatus(string) error { return held() }

@@ -22,7 +22,8 @@ import (
 
 // statusCmd is `broodforge status [--wait <seconds>] [--expect <value>]` (05-debug-interface.md,
 // Bot lifecycle): it waits up to --wait seconds for the socket to answer, then prints
-// `config: ok|last-good from <time>`, `discord: <mode> connected|disconnected`, `sessions: <open>
+// `config: ok|last-good from <time>`, `discord: <mode> connected|disconnected`, `relay: login by
+// direct message` while relay.loginByDirectMessage is on, `sessions: <open>
 // open, <waiting> waiting-for-answer, <interrupted> interrupted`, `worktrees: <kept> kept with
 // unpushed commits`, `backup: last good <age> ago|none`, `engine: <path> <version>`; --json
 // nests the same under those keys and adds projects, the last fetch at a session start per
@@ -81,6 +82,11 @@ type statusResult struct {
 		Mode      string `json:"mode"`
 		Connected bool   `json:"connected"`
 	} `json:"discord"`
+	// Relay is relay.loginByDirectMessage as the bot runs it (05-debug-interface-credentials.md,
+	// The login relay, Observe): always in --json, a text line only while it is on.
+	Relay struct {
+		LoginByDirectMessage bool `json:"loginByDirectMessage"`
+	} `json:"relay"`
 	Sessions  session.Counts `json:"sessions"`
 	Worktrees struct {
 		Kept int64 `json:"kept"`
@@ -140,6 +146,7 @@ func (b *bot) status(_ context.Context, _ *control.Call) (json.RawMessage, error
 		}
 	}
 	c := b.config()
+	r.Relay.LoginByDirectMessage = c.Instance.Relay.LoginByDirectMessage
 	r.Engine.Path, r.Engine.Version = c.Instance.Engine.Path, c.Instance.Engine.Version
 	r.InstanceName = c.Instance.InstanceName
 	r.Projects = []statusProject{}
@@ -203,6 +210,9 @@ func renderStatus(env *Env, raw json.RawMessage) error {
 		fmt.Sprintf("worktrees: %d kept with unpushed commits", r.Worktrees.Kept),
 		bk,
 		"engine: " + orDash(r.Engine.Path) + " " + orDash(r.Engine.Version),
+	}
+	if r.Relay.LoginByDirectMessage { // after the discord line, while the key is on
+		lines = append(lines[:2], append([]string{"relay: login by direct message"}, lines[2:]...)...)
 	}
 	// config/ naming another instance than the bot runs as (it answered under its last-good
 	// name, socket.go): said after the config line.

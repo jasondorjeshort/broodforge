@@ -316,6 +316,40 @@ type Written struct {
 	File    string
 	Keys    []string
 	Ignored []string
+	// RelayOn is set on the instance file's entry when the export had relay.loginByDirectMessage
+	// true, which an import never carries (ADR 0020, Amendments, 2026-11-27): the file has it
+	// false, or, with HostRelayOn, this host's file already had it true and keeps its own value.
+	RelayOn     bool
+	HostRelayOn bool
+	// NotWritten marks an entry that is there for the relay note alone: the file was neither
+	// written nor found holding other values than the export's.
+	NotWritten bool
+}
+
+// The relay key's path in the instance file.
+var relayKey = []string{"relay", "loginByDirectMessage"}
+
+// RelayWarning is the import's warning for an export that had the relay key on, without the
+// `warning: ` prefix, export naming the export file (05-debug-interface-credentials.md, The relay
+// key and Claude's terms; pending the owner's review, 2026-11-27); "" when it had it off.
+func (w Written) RelayWarning(export string) string {
+	if !w.RelayOn {
+		return ""
+	}
+	text := export + ": relay.loginByDirectMessage is on there and was not imported; "
+	if w.HostRelayOn {
+		return text + "this host's own value stands"
+	}
+	return text + "it is off here until set by hand"
+}
+
+// relayOn reports whether d holds the relay key as true.
+func relayOn(d *Doc) bool {
+	if d == nil {
+		return false
+	}
+	v, ok := d.Get(relayKey...)
+	return ok && string(bytes.TrimSpace(v)) == "true"
 }
 
 func (w Written) String() string {
@@ -328,6 +362,11 @@ func (w Written) String() string {
 // Import writes an export into the config/ of root, absent only: a missing file is written
 // whole, a present one gains the keys it lacks (Doc.AddAbsent) and nothing else. It returns
 // each file it wrote, or found holding other values than the export's (Written.Ignored).
+//
+// relay.loginByDirectMessage never travels, since it is set by hand on the host it runs on: the
+// instance document is written from with it false whatever the export holds, so a new file and a
+// file that lacked the key get false and a file that has the key keeps its own; when the export
+// had it true, the instance file's entry says so (Written.RelayOn, HostRelayOn).
 func Import(root string, e *ExportDoc, o ImportOptions) ([]Written, error) {
 	var out []Written
 	write := func(path, rel string, d *Doc, skip [][]string) error {
@@ -364,8 +403,25 @@ func Import(root string, e *ExportDoc, o ImportOptions) ([]Written, error) {
 			return nil, err
 		}
 	}
-	if err := write(InstancePath(root), "config/instance.json", inst, HostBoundInstance); err != nil {
+	exported := relayOn(e.Instance)
+	if err := inst.Set("", RawValue(false), relayKey...); err != nil {
+		return nil, err
+	}
+	host, _, err := ReadDoc(InstancePath(root))
+	if err != nil {
+		return nil, err
+	}
+	hostOn := relayOn(host)
+	n := len(out)
+	// The key is left out of the comparison: the export's value was replaced on purpose.
+	if err := write(InstancePath(root), "config/instance.json", inst, append(slices.Clone(HostBoundInstance), relayKey)); err != nil {
 		return out, err
+	}
+	if exported {
+		if len(out) == n {
+			out = append(out, Written{File: "config/instance.json", NotWritten: true})
+		}
+		out[n].RelayOn, out[n].HostRelayOn = true, hostOn
 	}
 	for _, id := range e.IDs {
 		p := &Doc{members: slices.Clone(e.Projects[id].members)}

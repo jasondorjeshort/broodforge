@@ -210,9 +210,8 @@ func TestCredentialLogin(t *testing.T) {
 	}
 	want(t, clitest.Run(t, nil, r("credential", "login", sub, "--done", "--print")...), 2, "", "error: usage: credential login: --done and --print are exclusive\n")
 	want(t, clitest.Run(t, nil, r("credential", "login")...), 2, "", "error: usage: credential login: missing <id>\n")
-	if got := clitest.Run(t, nil, r("credential", "login", sub, "--relay")...); got.Code != 1 || !strings.HasPrefix(got.Stderr, "error: not-built: ") {
-		t.Errorf("--relay: exit %d %q", got.Code, got.Stderr)
-	}
+	// P51: the host has no command that starts a relayed login; --relay is gone.
+	want(t, clitest.Run(t, nil, r("credential", "login", sub, "--relay")...), 2, "", "error: usage: credential login: flag provided but not defined: -relay\n")
 
 	sub2 := add("", "--kind", "subscription", "--user", "1001", "--label", "two")
 	dir2 := filepath.ToSlash(filepath.Join(root, "harness", sub2))

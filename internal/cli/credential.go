@@ -16,7 +16,6 @@ import (
 	"github.com/jasondorjeshort/broodforge/internal/config"
 	"github.com/jasondorjeshort/broodforge/internal/control"
 	"github.com/jasondorjeshort/broodforge/internal/credentials"
-	"github.com/jasondorjeshort/broodforge/internal/discord"
 	"github.com/jasondorjeshort/broodforge/internal/spawn"
 	"github.com/jasondorjeshort/broodforge/internal/store"
 )
@@ -89,16 +88,15 @@ var credentialRemove = Command{
 // (05-debug-interface-credentials.md, The host sign-in): runs the engine's own sign-in for the
 // subscription's config directory in the caller's terminal, then has the bot record it usable
 // and prints the list line; --done records it usable without running anything; --print runs
-// nothing and prints the two bare forms, `sh  <command>` and `powershell  <command>`. --relay,
-// ADR 0022's direct-message relay, is not built: it is refused not-built whatever
-// relay.loginByDirectMessage says.
+// nothing and prints the two bare forms, `sh  <command>` and `powershell  <command>`. The host
+// has no command that starts a relayed login (ADR 0022, Amendments from the login relay's build,
+// Who): a member starts their own from Discord.
 var credentialLogin = Command{
 	Name:  "credential login",
 	Class: ClassFile,
 	Flags: []Flag{
 		{Name: "done", Kind: FlagBool, Usage: "the user has signed in some other way: record the credential usable"},
 		{Name: "print", Kind: FlagBool, Usage: "run nothing; print the sh and PowerShell forms of the sign-in"},
-		{Name: "relay", Kind: FlagBool, Usage: "run the login over Discord direct messages (not built)"},
 		{Name: "id", Kind: FlagString, Value: "<id>"},
 	},
 	Columns: recordColumns,
@@ -142,11 +140,29 @@ func toRecord(r credentials.Record) credentialRecord {
 		Status: r.Status, AddedAt: r.AddedAt, LastUsedAt: opt(r.LastUsedAt), StoreRef: r.StoreRef}
 }
 
-// credentialShowRecord is credential show's JSON form: the record and its meter
-// (05-debug-interface-credentials.md, Credentials).
+// credentialShowRecord is credential show's JSON form: the record, its meter and the relayed
+// login in flight for it (05-debug-interface-credentials.md, Credentials; The login relay,
+// Observe), null from the store file, which has no relay.
 type credentialShowRecord struct {
 	credentialRecord
-	Meter *meterRecord `json:"meter"`
+	Meter *meterRecord      `json:"meter"`
+	Login *relayLoginRecord `json:"login"`
+}
+
+// relayLoginRecord is a relayed login in flight as the bot's relay holds it.
+type relayLoginRecord struct {
+	State     string `json:"state"`
+	User      string `json:"user"`
+	StartedAt string `json:"startedAt"`
+	ExpiresAt string `json:"expiresAt"`
+}
+
+// toLogin is the relay's state of a login's JSON form; nil stays nil.
+func toLogin(s *credentials.LoginState) *relayLoginRecord {
+	if s == nil {
+		return nil
+	}
+	return &relayLoginRecord{State: s.State, User: s.User, StartedAt: store.FormatTime(s.StartedAt), ExpiresAt: store.FormatTime(s.ExpiresAt)}
 }
 
 // meterRecord is a credential's meter as credential show and usage --credential print it: the
@@ -274,7 +290,7 @@ func runCredentialShow(_ context.Context, env *Env) error {
 	if err != nil {
 		return localError(err)
 	}
-	out, err := encodeAny(credentialShowRecord{toRecord(rec), toMeter(m)})
+	out, err := encodeAny(credentialShowRecord{toRecord(rec), toMeter(m), nil})
 	if err != nil {
 		return err
 	}
@@ -290,8 +306,9 @@ func credentialError(err error) error {
 }
 
 // CredentialHandlers registers the bot side of the credential write and read commands on a
-// control registry: `serve` (P10) and the tests' harness call it.
-func CredentialHandlers(svc *credentials.Service) func(*control.Registry) {
+// control registry: `serve` (P10) and the tests' harness call it. relay is the bot's login relay,
+// whose login in flight credential.show reports; nil reports none.
+func CredentialHandlers(svc *credentials.Service, relay *credentials.Relay) func(*control.Registry) {
 	return func(reg *control.Registry) {
 		reg.Handle("credential.add", func(_ context.Context, call *control.Call) (json.RawMessage, error) {
 			var a struct {
@@ -329,14 +346,11 @@ func CredentialHandlers(svc *credentials.Service) func(*control.Registry) {
 		byID := func(f func(id string, done bool) (json.RawMessage, error)) control.Handler {
 			return func(_ context.Context, call *control.Call) (json.RawMessage, error) {
 				var a struct {
-					ID          string
-					Done, Relay bool
+					ID   string
+					Done bool
 				}
 				if err := json.Unmarshal(call.Args, &a); err != nil {
 					return nil, control.NewError(control.CodeBadArgs, err.Error())
-				}
-				if a.Relay {
-					return nil, relayNotBuilt(a.ID)
 				}
 				return f(a.ID, a.Done)
 			}
@@ -350,7 +364,11 @@ func CredentialHandlers(svc *credentials.Service) func(*control.Registry) {
 			if err != nil {
 				return nil, credentialError(err)
 			}
-			return encodeAny(credentialShowRecord{toRecord(rec), toMeter(m)})
+			var login *credentials.LoginState
+			if relay != nil {
+				login = relay.State(id)
+			}
+			return encodeAny(credentialShowRecord{toRecord(rec), toMeter(m), toLogin(login)})
 		}))
 		reg.Handle("credential.remove", byID(func(id string, _ bool) (json.RawMessage, error) {
 			return recordResult(svc.Remove(id))
@@ -389,10 +407,6 @@ const (
 // ownsDir is spawn.OwnsDir; a test replaces it (SetOwnsDir) to reach login-account.
 var ownsDir = spawn.OwnsDir
 
-func relayNotBuilt(id string) error {
-	return control.NewError(discord.CodeNotBuilt, "credential login --relay: the direct-message login relay (ADR 0022) is not built yet; run credential login "+id+" and finish the login on the host")
-}
-
 // runCredentialLogin is credential login, in the pass's order: every refusal before the engine
 // starts has started nothing. The sign-in asks the bot first and must have its answer, since
 // only the bot writes the status; --print reads the record as credential show does.
@@ -400,9 +414,6 @@ func runCredentialLogin(ctx context.Context, env *Env) error {
 	id, done, printOnly := env.String("id"), env.Bool("done"), env.Bool("print")
 	if done && printOnly {
 		return &usageError{"credential login: --done and --print are exclusive"}
-	}
-	if env.Bool("relay") {
-		return relayNotBuilt(id)
 	}
 	if done {
 		return recordLogin(ctx, env, id, false)

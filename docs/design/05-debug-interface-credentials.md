@@ -73,8 +73,8 @@ person who wants the bare command, `sh  CLAUDE_CONFIG_DIR=<dir> <engine> auth lo
 $env:CLAUDE_CONFIG_DIR = '<dir>'; & '<engine>' auth login; Remove-Item Env:CLAUDE_CONFIG_DIR` (the variable
 is removed again, or it would stay set in that window and a later `claude` there would use the credential's
 directory; `--json`: `{"sh":..,"powershell":..}`), with or without a bot, on any backend; `<engine>` is
-`claude` when `engine.path` is unset. `--done` with `--print` is a usage error; `--relay` is refused
-`not-built` until P51 removes it.
+`claude` when `engine.path` is unset. `--done` with `--print` is a usage error; there is no `--relay`
+(P51 removed it: the host starts no relayed login), so it is the usage error of an unknown flag.
 Observe. The record line; `credential show <id> --json` (`"status":"usable"`); `credential list`; `audit
 --kind credential-login`: actor `host`, details `{"id","route":"host"}`, no phase, since the row records the
 status change the bot made (ADR 0021); `--done` writes the same row. Never observable, by design: the link,
@@ -106,14 +106,17 @@ Rules the surface shows. Who: the caller, for a subscription credential of their
 otherwise). Nobody starts or finishes a relayed login for another person, from Discord or from the host, and
 there is no `credential login --relay`; the host sign-in above, where the owner may pass link and code for
 another person (ADR 0020, Amendments, 2026-11-25), is another route and unchanged. Where: any backend that
-runs the login, `same-account` today; the held Linux backend answers `preflight-backend: held` and the
-member gets the host route. How many: one login per member, a new command replacing the one before; four in
+runs the login, `same-account` today; the held Linux backend answers `preflight-backend: held` (and a
+backend without `engine.path` `spawn-failed`) before any audit row is written, and the member gets the host
+route. How many: one login per member, a new command replacing the one before; four in
 flight per instance (`relay-busy`), the member's own replaced login not counted. How long: thirty seconds
 for the engine to print its link (`no-link`), ten minutes from the direct message to the code (`no-code`),
 sixty seconds from the code to the exit (`timeout`), thirty for the status (`status`). The key is read when
-the command starts a login; a `config reload` that leaves it false cancels every login in flight
-(`relay-off`), each message then showing 04's switched-off line. A bot that stops ends every login; nothing
-of one survives a restart, and the old message's button answers that the sign-in has ended.
+the command starts a login; a `config reload` that leaves it false switches the relay off first, so no new
+login starts (`relay-off`), then cancels every login in flight (`relay-off`), each message then showing
+04's switched-off line. A bot that stops closes the relay for good (a start after it is `shutting-down`)
+and ends every login; nothing of one survives a restart, and the old message's button answers that the
+sign-in has ended.
 
 What is kept, and where it is not. The link exists in the relay's memory from the engine's line to the
 direct message and is then dropped; it is the one text sent past the outbound mask (the mask would cut its
@@ -142,10 +145,12 @@ relay form of that reply.
 Observe. `credential show <id> --json`, key `login`: `null`, or `{"state":"starting|waiting-code|finishing",
 "user":"<id>","startedAt":"<time>","expiresAt":"<time>"}` from the bot's memory. `session outbox - --channel
 dm:<user id> [--json]` for the relay's posts and the button's custom id, where the nonce is read. `audit
---kind credential-login`: a relayed login is the bot's action outside the store, so phase `attempted` when
-it starts, then `done` or `failed` (ADR 0021), details `{"id","route":"relay","reason"}` with reason one of
-`no-link`, `no-code`, `exit`, `status`, `timeout`, `replaced`, `dm-refused`, `relay-off`, `shutdown`, the
-actor the member's user id. `credential list` for `usable`. `status`: a line `relay: login by direct
+--kind credential-login`: a relayed login is the bot's action outside the store, so phase `attempted` once
+the engine's login runs, then `done` or `failed` (ADR 0021), details `{"id","route":"relay","reason"}` with
+reason one of `no-link`, `no-code`, `exit` (a non-zero exit, or an exit before the code), `status`,
+`record` (the status confirmed the sign-in but recording `usable` failed, the row then carrying `error`,
+the record's own error), `timeout`, `replaced`, `dm-refused`, `relay-off`, `shutdown`, the actor the
+member's user id. `credential list` for `usable`. `status`: a line `relay: login by direct
 message` after `discord:` while the key is on, absent while it is off (`--json`:
 `"relay":{"loginByDirectMessage":true|false}` always). Live, the bot's stderr: `discord: inbound command ...
 credential login`, `click ... login <credential id>` and `modal ... login-code`, each with its outcome and
@@ -182,11 +187,15 @@ A person switches it on by editing the file to `"relay": { "loginByDirectMessage
 `config reload` and `serve` each print (wording pending the owner's review, 2026-11-27):
 
 ```
-warning: config/instance.json: relay.loginByDirectMessage is on: members sign in through Discord, and the operator answers for Anthropic's terms (https://code.claude.com/docs/en/legal-and-compliance)
-warning: config/instance.json: relay.loginByDirectMessage is on with spawn.backend same-account: any session on this host can read every signed-in member's credential files
+warning: <root>/config/instance.json: relay.loginByDirectMessage is on: members sign in through Discord, and the operator answers for Anthropic's terms (https://code.claude.com/docs/en/legal-and-compliance)
+warning: <root>/config/instance.json: relay.loginByDirectMessage is on with spawn.backend same-account: any session on this host can read every signed-in member's credential files
 ```
 
-The second line is printed on a `same-account` backend only. The reload prints `reloaded  relay` and writes
+The second line is printed on a `same-account` backend only. Both are load warnings, `warning: <file>:
+<what>` with the instance file's full path as every load warning has it: `config check` prints them on
+stdout after its result line, `config reload` likewise (`--json`: its `warnings`), `serve` on stderr at
+its start. The import warning goes to stderr, from `config import` and from `setup --from`, but not under
+`setup --json`, whose stderr is the wire object only. The reload prints `reloaded  relay` and writes
 `configuration-changed` with `changed` `relay` (the row names top-level keys), and `status` shows the line
 above. Setting it back to `false` and reloading switches it off and cancels the logins in flight.
 

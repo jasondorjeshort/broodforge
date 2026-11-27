@@ -271,6 +271,14 @@ func runConfigImport(_ context.Context, env *Env) error {
 		return configFailure(env, err)
 	}
 	for _, w := range wrote {
+		// The relay key never travels (05-debug-interface-credentials.md, The relay key and
+		// Claude's terms): an export that had it on says so on stderr.
+		if text := w.RelayWarning(filepath.ToSlash(file)); text != "" {
+			fmt.Fprintln(env.Stderr, "warning: "+text)
+		}
+		if w.NotWritten {
+			continue
+		}
 		if err := printWritten(env, filepath.Join(env.Root, filepath.FromSlash(w.File))); err != nil {
 			return err
 		}
