@@ -26,10 +26,10 @@ import (
 
 func TestOwnersTexts20261031(t *testing.T) {
 	for got, want := range map[string]string{
-		subscriptionReadyText("cred-7k2m", true, "C:/bf/bin/broodforge.exe"):                                                "cred-7k2m is added. Sign it in on the host: C:/bf/bin/broodforge.exe credential login cred-7k2m",
+		subscriptionReadyText("cred-7k2m", true, "C:/bf/bin/broodforge.exe"):                                                "cred-7k2m is added. Sign it in on the host:\nC:/bf/bin/broodforge.exe credential login cred-7k2m",
 		subscriptionReadyText("cred-7k2m", false, "C:/bf/bin/broodforge.exe"):                                               "cred-7k2m is added. The owner signs it in on the host and sends you a link; reply with the code.",
 		withDefaultText("cred-7k2m is added. The owner signs it in on the host and sends you a link; reply with the code."): "cred-7k2m is added. The owner signs it in on the host and sends you a link; reply with the code. It is your default.",
-		withDefaultText("cred-7k2m is added. Sign it in on the host: bf credential login cred-7k2m"):                        "cred-7k2m is added. Sign it in on the host: bf credential login cred-7k2m\nIt is your default.",
+		withDefaultText("cred-7k2m is added. Sign it in on the host:\nbf credential login cred-7k2m"):                       "cred-7k2m is added. Sign it in on the host:\nbf credential login cred-7k2m\nIt is your default.",
 		noDefaultText(nil, true):                                                    "Could not start a session: you have no default credential; add one with /credential add.",
 		noDefaultText(nil, false):                                                   "Could not start a session: you have no default credential; set one with /credential default id:<id>.",
 		noDefaultText([]string{"cred-7k2m"}, true):                                  "Could not start a session: you have no default credential; set one with /credential default id:cred-7k2m.",
@@ -227,11 +227,11 @@ func (h *textHarness) defaultOf(user string) string {
 func TestCredentialAddFirstDefault(t *testing.T) {
 	h := newTextHarness(t)
 	got, err := h.command("1001", "/credential add kind:subscription label:mine")
-	if want := "cred-1 is added. Sign it in on the host: " + testHost + " credential login cred-1\nIt is your default."; err != nil || got != want {
+	if want := "cred-1 is added. Sign it in on the host:\n" + testHost + " credential login cred-1\n" + spaceText + "\nIt is your default."; err != nil || got != want {
 		t.Errorf("owner's first: %q %v\nwant %q", got, err, want)
 	}
 	got, err = h.command("1001", "/credential add kind:subscription label:second")
-	if want := "cred-2 is added. Sign it in on the host: " + testHost + " credential login cred-2"; err != nil || got != want {
+	if want := "cred-2 is added. Sign it in on the host:\n" + testHost + " credential login cred-2\n" + spaceText; err != nil || got != want {
 		t.Errorf("owner's second: %q %v\nwant %q", got, err, want)
 	}
 	if d := h.defaultOf("1001"); d != "cred-1" {
@@ -252,6 +252,52 @@ func TestCredentialAddFirstDefault(t *testing.T) {
 	r, err := h.a.apiKeySubmitted(Inbound{Channel: testLobby, User: "1003", CustomID: APIKeyModalPrefix + "k"}, "sk-ant-test-0000a7f2")
 	if want := "Stored cred-4 (API key, ends in ...a7f2). It is your default."; err != nil || r.Text != want {
 		t.Errorf("API key: %q %v\nwant %q", r.Text, err, want)
+	}
+}
+
+// TestCredentialText: the host sign-in command stands on a line of its own in the owner's add
+// reply and in the relay-off /credential login reply; a host command that opens with a quote is
+// followed by S11.space's sentence, one that does not is not; a member gets the owner's part.
+// With the relay key on, /credential login is refused not-built with the same host route.
+func TestCredentialText(t *testing.T) {
+	const plain = "C:/bf/bin/broodforge.exe --root C:/r"
+	for got, want := range map[string]string{
+		subscriptionReadyText("cred-7k2m", true, plain):    "cred-7k2m is added. Sign it in on the host:\n" + plain + " credential login cred-7k2m",
+		subscriptionReadyText("cred-7k2m", true, testHost): "cred-7k2m is added. Sign it in on the host:\n" + testHost + " credential login cred-7k2m\nIn PowerShell, type & and a space before that line.",
+		loginOnHostText("cred-7k2m", true, plain):          "Sign cred-7k2m in on the host:\n" + plain + " credential login cred-7k2m",
+		loginOnHostText("cred-7k2m", true, testHost):       "Sign cred-7k2m in on the host:\n" + testHost + " credential login cred-7k2m\nIn PowerShell, type & and a space before that line.",
+		loginOnHostText("cred-7k2m", false, testHost):      "The owner signs cred-7k2m in on the host and sends you a link; reply with the code.",
+	} {
+		if got != want {
+			t.Errorf("got  %q\nwant %q", got, want)
+		}
+	}
+
+	h := newTextHarness(t)
+	for _, user := range []string{"1001", "1002"} {
+		if _, err := h.command(user, "/credential add kind:subscription label:mine"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := h.command("1001", "/credential login id:cred-1")
+	if want := loginOnHostText("cred-1", true, testHost); err != nil || got != want {
+		t.Errorf("owner's login: %q %v\nwant %q", got, err, want)
+	}
+	if lines := strings.Split(got, "\n"); len(lines) != 3 || lines[1] != testHost+" credential login cred-1" {
+		t.Errorf("the command is not a line of its own: %q", got)
+	}
+	got, err = h.command("1002", "/credential login id:cred-2")
+	if want := "The owner signs cred-2 in on the host and sends you a link; reply with the code."; err != nil || got != want {
+		t.Errorf("member's login: %q %v\nwant %q", got, err, want)
+	}
+
+	relayOn := &config.Config{Instance: config.Instance{InstanceName: "test", Relay: config.Relay{LoginByDirectMessage: true},
+		Discord: config.Discord{Mode: config.DiscordDryRun}}}
+	h.a.cfg.Config = func() *config.Config { return relayOn }
+	_, err = h.command("1001", "/credential login id:cred-1")
+	var se *session.Error
+	if !errors.As(err, &se) || se.Code != CodeNotBuilt || se.Message != "The direct-message login relay is not built yet. "+loginOnHostText("cred-1", true, testHost) {
+		t.Errorf("relay on: %v", err)
 	}
 }
 

@@ -40,23 +40,21 @@ refuses any other value with exit 1.
 
 ## The host sign-in (P50)
 
-Until P50 lands, `credential login <id>` prints one sh line, `CLAUDE_CONFIG_DIR=<dir> <engine.path> auth
-login`, which PowerShell does not run, and the owner records the result with `--done`; `--relay` is refused
-`not-built`. The design from P50 on:
-
 Surface. `broodforge --root <root> credential login <id>`, one line with no environment prefix, which Git
 Bash, cmd and PowerShell run as written. The one caveat is P45's quoting rule: a binary path that holds a
 space is double-quoted, and PowerShell then wants `& ` before the line, which the Discord replies say in
 that case with 04's `S11.space`. The command starts the engine's own `auth login` as a child, with
 `CLAUDE_CONFIG_DIR` naming the credential's directory in the child's environment only and the caller's
-terminal handed to the child, waits for it, and records the credential `usable` on success. `/credential
+terminal handed to the child, its working directory the credential's directory (so no project's `.claude/`
+of the caller's is read), waits for it, and records the credential `usable` on success. `/credential
 add` and `/credential login` print this command to the owner on a line of its own, the binary's own path in
 forward slashes (`setup.HostCommand`).
 
 Drive. `credential login <id>`: the bot must be answering (`error: not-running`, nothing started: only the
 bot writes the status); the id must be a subscription that is not removed (`bad-kind`, `not-subscription`,
 `removed`, `unknown-credential`); the root's `spawn.backend` must be `same-account` (`error: login-backend`,
-naming `setup login <id>`); the credential's directory must belong to the caller's account (`error:
+naming `setup login <id>`); the credential's directory, a link judged by the folder it reaches, must
+belong to the caller's account (`error:
 login-account: <dir> belongs to another account; run setup login <id>`: a service root is `same-account`
 too, with its bot under the `broodforge` account, and a sign-in from the owner's elevated shell would run
 the engine as him); `engine.path` must be a file (`error: no-engine`; `PATH` is never searched, ADR 0020).
@@ -64,7 +62,9 @@ The child then owns the terminal: what it prints and asks is the engine's, a Ctr
 catches its own and discards it), and the command waits without a time limit. Exit 0 is confirmed by
 `<engine.path> auth status` on the same directory, read by its exit code alone (it names the account, so its
 output is dropped), and then the bot records `usable` and the command prints the record line, exit 0. A
-non-zero exit is `error: login-failed: the engine's sign-in exited <code>; <id> is still <status>`; exit 0
+non-zero exit is `error: login-failed: the engine's sign-in exited <code>; <id> is still <status>` (a code
+above 255 in hex, as `0xC000013A`; a child
+that could not start, `login-failed: the engine's sign-in could not start (<error>); ...`); exit 0
 with a failing status is `error: login-unconfirmed`; both exit 1 and record nothing. The command takes no
 `--expect`: the record line's first column is the id, so a script reads `credential show <id> --json`.
 `credential login <id> --done` records `usable` without running anything, as before, for a sign-in
@@ -73,17 +73,18 @@ person who wants the bare command, `sh  CLAUDE_CONFIG_DIR=<dir> <engine> auth lo
 $env:CLAUDE_CONFIG_DIR = '<dir>'; & '<engine>' auth login; Remove-Item Env:CLAUDE_CONFIG_DIR` (the variable
 is removed again, or it would stay set in that window and a later `claude` there would use the credential's
 directory; `--json`: `{"sh":..,"powershell":..}`), with or without a bot, on any backend; `<engine>` is
-`claude` when `engine.path` is unset.
+`claude` when `engine.path` is unset. `--done` with `--print` is a usage error; `--relay` is refused
+`not-built` until P51 removes it.
 Observe. The record line; `credential show <id> --json` (`"status":"usable"`); `credential list`; `audit
 --kind credential-login`: actor `host`, details `{"id","route":"host"}`, no phase, since the row records the
 status change the bot made (ADR 0021); `--done` writes the same row. Never observable, by design: the link,
 the code, the engine's output off the terminal, the status output.
-Reproduce. `broodforge scratch run -- bash tests/repro/credential-login.sh` [no-check: written by P50]: the
-stand-in engine (`go build -o <root>/standin/ ./internal/tools/loginstandin` [no-check: written by P50],
-its path written as `engine.path`) takes its code from stdin, so `printf 'good-code\n' | broodforge
-credential login <id>` followed by `credential show <id> --json` is the passing case, `bad-code` the failing
-one (`login-failed`), and a stand-in that exits 0 without writing its marker `login-unconfirmed`. The
-stand-in writes the names of its environment variables, never a value, to `standin-env.txt` in the
+Reproduce. `broodforge scratch run -- bash tests/repro/credential-login.sh`: the stand-in engine (`go build
+-o <root>/standin/ ./internal/tools/loginstandin`, its path written as `engine.path`) takes its code from
+stdin, so `printf 'good-code\n' | broodforge credential login <id>` followed by `credential show <id> --json`
+is the passing case, `bad-code` the failing one (`login-failed`), and a stand-in that exits 0 without
+writing its marker `login-unconfirmed` (an empty file `standin-no-marker` in the directory makes `good-code`
+do that; `standin-no-link`, no link and a hang). The stand-in writes the names of its environment variables, never a value, to `standin-env.txt` in the
 directory: that file shows which names reached the child (`CLAUDE_CONFIG_DIR`, and
 `CLAUDE_CODE_GIT_BASH_PATH` when the caller had it; no other `CLAUDE*` or `ANTHROPIC_*` name).
 Isolation. A scratch root with the stand-in signs nothing in anywhere. With the real engine the sign-in is

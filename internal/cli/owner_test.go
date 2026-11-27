@@ -66,7 +66,7 @@ VALUES ('1001', 'Broodforge Owner Test', 'owner@broodforge.invalid', 'owner', '2
 		t.Fatal(err)
 	}
 	svc, err := credentials.NewService(st, audit.NewWriter(nil), credentials.Config{Root: root, KeyFile: keyFile,
-		EnginePath: engine, Spawn: backend})
+		Spawn: backend})
 	if err != nil {
 		t.Fatal(err)
 	}

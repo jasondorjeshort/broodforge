@@ -95,21 +95,19 @@ func harnessError(err error) error {
 // Service is the bot's CredentialStore: the credential rows in the store, the values in the
 // encrypted store file, audit events for adds and removes.
 type Service struct {
-	st         *store.Store
-	aud        *audit.Writer
-	vault      *Vault
-	harness    Harness
-	enginePath string
-	now        func() time.Time
-	mu         sync.Mutex
+	st      *store.Store
+	aud     *audit.Writer
+	vault   *Vault
+	harness Harness
+	now     func() time.Time
+	mu      sync.Mutex
 }
 
 // Config is what a Service needs besides the store.
 type Config struct {
-	Root       string
-	KeyFile    string
-	EnginePath string  // engine.path; "" prints `claude` in the login command
-	Harness    Harness // nil is SpawnHarness for Root and Spawn
+	Root    string
+	KeyFile string
+	Harness Harness // nil is SpawnHarness for Root and Spawn
 	// Spawn is the configured backend; nil is the same-account directory operations.
 	Spawn spawn.Backend
 }
@@ -128,7 +126,7 @@ func NewService(st *store.Store, aud *audit.Writer, c Config) (*Service, error) 
 		}
 		h = SpawnHarness{Root: c.Root, Backend: b}
 	}
-	return &Service{st: st, aud: aud, vault: v, harness: h, enginePath: c.EnginePath, now: time.Now}, nil
+	return &Service{st: st, aud: aud, vault: v, harness: h, now: time.Now}, nil
 }
 
 // newID is `cred-<base36>` of 48 random bits.
@@ -315,30 +313,52 @@ func (s *Service) RemoveBy(actor, id string) (Record, error) {
 	return r, nil
 }
 
-// LoginCommand is the command the user runs to log the engine into a subscription's config
-// directory (spike C25: the engine's `auth login` with CLAUDE_CONFIG_DIR set).
-func (s *Service) LoginCommand(id string) (string, error) {
-	r, err := s.subscription(id)
-	if err != nil {
-		return "", err
-	}
-	engine := s.enginePath
+// LoginCommands are the two bare forms of the engine's sign-in for a subscription's config
+// directory (spike C25: the engine's `auth login` with CLAUDE_CONFIG_DIR set), for a person who
+// runs it by hand (`credential login <id> --print`): sh, the variable as a prefix, and
+// PowerShell, the variable set, the engine run, and the variable removed again so it does not
+// stay set in that window. Both paths are in forward slashes; sh quotes a word as shellQuote
+// does, PowerShell always in single quotes with a quote doubled. An empty enginePath is
+// `claude`.
+func LoginCommands(configDir, enginePath string) (sh, powershell string) {
+	dir := filepath.ToSlash(configDir)
+	engine := filepath.ToSlash(enginePath)
 	if engine == "" {
 		engine = "claude"
 	}
-	return "CLAUDE_CONFIG_DIR=" + shellQuote(r.StoreRef) + " " + shellQuote(filepath.ToSlash(engine)) + " auth login", nil
+	sh = "CLAUDE_CONFIG_DIR=" + shellQuote(dir) + " " + shellQuote(engine) + " auth login"
+	powershell = "$env:CLAUDE_CONFIG_DIR = " + psQuote(dir) + "; & " + psQuote(engine) + " auth login; Remove-Item Env:CLAUDE_CONFIG_DIR"
+	return sh, powershell
 }
 
-// LoginDone records a subscription usable once its user has logged in.
+// psQuote is s in PowerShell's single quotes, an inner quote doubled.
+func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+
+// LoginDone records a subscription usable once its user has logged in on the host, with its
+// credential-login event in the same transaction: no phase, since the event records the status
+// change (ADR 0021), actor host, details {"id","route":"host"}.
 func (s *Service) LoginDone(id string) (Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, err := s.subscription(id)
+	r, err := Show(s.st, id)
+	if err != nil {
+		return r, err
+	}
+	if err := CheckSubscription(r); err != nil {
+		return r, err
+	}
+	details, err := json.Marshal(struct {
+		ID    string `json:"id"`
+		Route string `json:"route"`
+	}{id, "host"})
 	if err != nil {
 		return r, err
 	}
 	err = s.st.Write(func(tx *store.Tx) error {
-		_, err := tx.Exec("UPDATE credential SET status = ? WHERE id = ?", store.Text(StatusUsable), store.Text(id))
+		if _, err := tx.Exec("UPDATE credential SET status = ? WHERE id = ?", store.Text(StatusUsable), store.Text(id)); err != nil {
+			return err
+		}
+		_, err := s.aud.Append(tx, audit.Event{Kind: audit.KindCredentialLogin, Actor: actorHost, Registration: r.User, Details: details})
 		return err
 	})
 	if err != nil {
@@ -348,22 +368,21 @@ func (s *Service) LoginDone(id string) (Record, error) {
 	return r, nil
 }
 
-func (s *Service) subscription(id string) (Record, error) {
-	r, err := Show(s.st, id)
-	if err != nil {
-		return r, err
-	}
+// CheckSubscription refuses a record that has no login: a bot token (bad-kind), any other kind
+// but a subscription (not-subscription), or a removed one (removed). The CLI's sign-in checks a
+// record the bot or the store file gave it before it starts anything.
+func CheckSubscription(r Record) error {
 	switch r.Kind {
 	case KindSubscription:
 	case KindBotToken:
-		return r, &Error{CodeBadKind, id + " is the instance's bot-token credential; it has no login"}
+		return &Error{CodeBadKind, r.ID + " is the instance's bot-token credential; it has no login"}
 	default:
-		return r, &Error{CodeNotSubscription, id + " is an " + r.Kind + " credential"}
+		return &Error{CodeNotSubscription, r.ID + " is an " + r.Kind + " credential"}
 	}
 	if r.Status == StatusRemoved {
-		return r, &Error{CodeRemoved, id + " is removed"}
+		return &Error{CodeRemoved, r.ID + " is removed"}
 	}
-	return r, nil
+	return nil
 }
 
 // Secret is an API key's value, for the engine process only (03-architecture.md, engine row).

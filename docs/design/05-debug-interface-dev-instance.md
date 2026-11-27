@@ -99,12 +99,12 @@ main checkout, `BROODFORGE_ROOT` exported as above:
 1. `bin/broodforge.exe register <your Discord user id> --name "<git name>" --email <git email>`
    (the id Discord's "Copy User ID" gives, so the registration carries into the live form later).
 2. `bin/broodforge.exe credential add --kind subscription --user <id> --label dev` prints `cred-<x>`.
-3. `bin/broodforge.exe credential login cred-<x>` prints one line, `CLAUDE_CONFIG_DIR=<root>/harness/cred-<x>
-   <engine> auth login`; paste it, sign in in the browser with the subscription (the one extra login:
-   the owner's own `~/.claude` login is not reused), paste the code back if the callback fails.
-4. `bin/broodforge.exe credential login cred-<x> --done`, then `bin/broodforge.exe register
-   set-default <id> cred-<x>`, then `bin/broodforge.exe stop`, so the next agent's first `status`
-   finds no foreign bot.
+3. `bin/broodforge.exe credential login cred-<x>` runs the engine's own sign-in in this window: sign in
+   in the browser with the subscription (the one extra login: the owner's own `~/.claude` login is not
+   reused), paste the code back if the engine asks for it; the bot then records it `usable` and the
+   command prints the credential's line.
+4. `bin/broodforge.exe register set-default <id> cred-<x>`, then `bin/broodforge.exe stop`, so the next
+   agent's first `status` finds no foreign bot.
 
 That is the content of the operator entry P27 files (`docs/operator/README.md`'s shape: the
 command block, the shell, what must be true first, how to check: `credential list` shows `usable`).

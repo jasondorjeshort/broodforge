@@ -91,11 +91,12 @@ func (a *Adapter) credential(in Inbound, sl Slash) (Reply, error) {
 		if info.Kind != kindSubscription {
 			return Reply{}, a.refuse(in, "command", CodeBadArgs, id+" is an API key; only a subscription logs in") // not 04
 		}
+		host := loginOnHostText(id, a.isOwner(in), a.hostCommand())
 		if a.cfg.Config != nil && a.cfg.Config().Instance.Relay.LoginByDirectMessage {
-			// ADR 0022's relay (Discord 50007 and all) is not built: the host login stands in.
-			return Reply{}, a.refuse(in, "command", CodeNotBuilt, "the direct-message login relay is not built yet; "+loginOnHostText(id))
+			// ADR 0022's relay (Discord 50007 and all) is not built: the host route stands in.
+			return Reply{}, a.refuse(in, "command", CodeNotBuilt, "The direct-message login relay is not built yet. "+host) // not 04
 		}
-		return ephemeral("For " + id + ", " + loginOnHostText(id)), nil // not 04
+		return ephemeral(host), nil
 	}
 	return Reply{}, a.refuse(in, "command", CodeBadArgs, "/credential takes add, list, remove, default or login")
 }

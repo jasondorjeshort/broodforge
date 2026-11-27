@@ -9,18 +9,23 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/signal"
+	"strconv"
+	"strings"
 
 	"github.com/jasondorjeshort/broodforge/internal/config"
 	"github.com/jasondorjeshort/broodforge/internal/control"
 	"github.com/jasondorjeshort/broodforge/internal/credentials"
 	"github.com/jasondorjeshort/broodforge/internal/discord"
+	"github.com/jasondorjeshort/broodforge/internal/spawn"
 	"github.com/jasondorjeshort/broodforge/internal/store"
 )
 
-// The credential commands (05-debug-interface.md, Credentials). init is (file); list and show
-// are reads, answered by the bot or, without one, from the store file; add, remove and login
-// are writes the bot serves (CredentialHandlers). No command prints a stored value: init
-// prints the new key once, and nothing else prints the key or any value.
+// The credential commands (05-debug-interface-credentials.md, Credentials). init is (file); list
+// and show are reads, answered by the bot or, without one, from the store file; add and remove
+// are writes the bot serves (CredentialHandlers); login is a local command whose calls go to the
+// bot (The host sign-in), since only the bot writes a credential's status. No command prints a
+// stored value: init prints the new key once, and nothing else prints the key or any value.
 
 // credentialInit is `broodforge credential init (file)`: writes the key file the instance
 // names (BROODFORGE_KEY_FILE overrides it except on a scratch root) and prints `<key hex>
@@ -80,19 +85,24 @@ var credentialRemove = Command{
 	Columns: recordColumns,
 }
 
-// credentialLogin is `broodforge credential login <id> [--done]`: prints the command the user
-// runs to log the engine into the subscription's config directory; --done records it usable
-// and prints the list line. --relay, ADR 0022's direct-message relay, is not built: it is
-// refused not-built whatever relay.loginByDirectMessage says.
+// credentialLogin is `broodforge credential login <id> [--done|--print]`
+// (05-debug-interface-credentials.md, The host sign-in): runs the engine's own sign-in for the
+// subscription's config directory in the caller's terminal, then has the bot record it usable
+// and prints the list line; --done records it usable without running anything; --print runs
+// nothing and prints the two bare forms, `sh  <command>` and `powershell  <command>`. --relay,
+// ADR 0022's direct-message relay, is not built: it is refused not-built whatever
+// relay.loginByDirectMessage says.
 var credentialLogin = Command{
 	Name:  "credential login",
-	Class: ClassWrite,
+	Class: ClassFile,
 	Flags: []Flag{
-		{Name: "done", Kind: FlagBool, Usage: "the user has logged in: record the credential usable"},
+		{Name: "done", Kind: FlagBool, Usage: "the user has signed in some other way: record the credential usable"},
+		{Name: "print", Kind: FlagBool, Usage: "run nothing; print the sh and PowerShell forms of the sign-in"},
 		{Name: "relay", Kind: FlagBool, Usage: "run the login over Discord direct messages (not built)"},
 		{Name: "id", Kind: FlagString, Value: "<id>"},
 	},
 	Columns: recordColumns,
+	Local:   runCredentialLogin,
 }
 
 func init() {
@@ -133,7 +143,7 @@ func toRecord(r credentials.Record) credentialRecord {
 }
 
 // credentialShowRecord is credential show's JSON form: the record and its meter
-// (05-debug-interface.md, Credentials).
+// (05-debug-interface-credentials.md, Credentials).
 type credentialShowRecord struct {
 	credentialRecord
 	Meter *meterRecord `json:"meter"`
@@ -182,8 +192,11 @@ type initResult struct {
 	KeyFile string `json:"keyFile"`
 }
 
-// loginResult is credential login's result: the command as one string.
-type loginResult = string
+// loginCommandsResult is credential login --print's --json form.
+type loginCommandsResult struct {
+	Sh         string `json:"sh"`
+	PowerShell string `json:"powershell"`
+}
 
 // readCredentialValue reads an API key from stdin for the request (never a flag); one trailing
 // newline is dropped, so `echo` and `printf` give the same value.
@@ -323,7 +336,7 @@ func CredentialHandlers(svc *credentials.Service) func(*control.Registry) {
 					return nil, control.NewError(control.CodeBadArgs, err.Error())
 				}
 				if a.Relay {
-					return nil, control.NewError(discord.CodeNotBuilt, "credential login --relay: the direct-message login relay (ADR 0022) is not built yet; run credential login "+a.ID+" and finish the login on the host")
+					return nil, relayNotBuilt(a.ID)
 				}
 				return f(a.ID, a.Done)
 			}
@@ -342,15 +355,13 @@ func CredentialHandlers(svc *credentials.Service) func(*control.Registry) {
 		reg.Handle("credential.remove", byID(func(id string, _ bool) (json.RawMessage, error) {
 			return recordResult(svc.Remove(id))
 		}))
+		// credential.login takes done alone: the sign-in itself runs in the CLI, in the caller's
+		// terminal (credential login <id>), which then sends done.
 		reg.Handle("credential.login", byID(func(id string, done bool) (json.RawMessage, error) {
-			if done {
-				return recordResult(svc.LoginDone(id))
+			if !done {
+				return nil, control.NewError(control.CodeBadArgs, "credential.login takes done; the sign-in runs in the CLI: credential login "+id)
 			}
-			cmd, err := svc.LoginCommand(id)
-			if err != nil {
-				return nil, credentialError(err)
-			}
-			return encodeAny(loginResult(cmd))
+			return recordResult(svc.LoginDone(id))
 		}))
 	}
 }
@@ -364,4 +375,182 @@ func recordResult(rec credentials.Record, err error) (json.RawMessage, error) {
 		return nil, credentialError(err)
 	}
 	return encodeAny(toRecord(rec))
+}
+
+// The host sign-in's own refusals (05-debug-interface-credentials.md, The host sign-in).
+const (
+	CodeLoginBackend     = "login-backend"
+	CodeLoginAccount     = "login-account"
+	CodeNoEngine         = "no-engine"
+	CodeLoginFailed      = "login-failed"
+	CodeLoginUnconfirmed = "login-unconfirmed"
+)
+
+// ownsDir is spawn.OwnsDir; a test replaces it (SetOwnsDir) to reach login-account.
+var ownsDir = spawn.OwnsDir
+
+func relayNotBuilt(id string) error {
+	return control.NewError(discord.CodeNotBuilt, "credential login --relay: the direct-message login relay (ADR 0022) is not built yet; run credential login "+id+" and finish the login on the host")
+}
+
+// runCredentialLogin is credential login, in the pass's order: every refusal before the engine
+// starts has started nothing. The sign-in asks the bot first and must have its answer, since
+// only the bot writes the status; --print reads the record as credential show does.
+func runCredentialLogin(ctx context.Context, env *Env) error {
+	id, done, printOnly := env.String("id"), env.Bool("done"), env.Bool("print")
+	if done && printOnly {
+		return &usageError{"credential login: --done and --print are exclusive"}
+	}
+	if env.Bool("relay") {
+		return relayNotBuilt(id)
+	}
+	if done {
+		return recordLogin(ctx, env, id, false)
+	}
+	rec, err := loginRecord(ctx, env, id, printOnly)
+	if err != nil {
+		return err
+	}
+	if err := credentials.CheckSubscription(rec); err != nil {
+		return credentialError(err)
+	}
+	c, err := config.Load(env.Root, credentialExists)
+	if err != nil {
+		return configFailure(env, err)
+	}
+	engine, dir := c.Instance.Engine.Path, rec.StoreRef
+	if printOnly {
+		return printLoginCommands(env, dir, engine)
+	}
+	if b := c.Instance.Spawn.Backend; b != spawn.NameSameAccount {
+		return control.NewError(CodeLoginBackend, id+" is signed in by setup login on the "+b+" backend")
+	}
+	switch owned, err := ownsDir(dir); {
+	case err != nil:
+		var pe *os.PathError
+		if errors.As(err, &pe) {
+			err = pe.Err
+		}
+		// Windows' messages end in a full stop, which would sit before the semicolon.
+		return control.NewError(CodeLoginAccount, dir+": "+strings.TrimSuffix(control.OneLine(err.Error()), ".")+"; run setup login "+id)
+	case !owned:
+		return control.NewError(CodeLoginAccount, dir+" belongs to another account; run setup login "+id)
+	}
+	if fi, err := os.Stat(engine); engine == "" || err != nil || !fi.Mode().IsRegular() {
+		shown := engine
+		if shown == "" {
+			shown = "unset"
+		}
+		return control.NewError(CodeNoEngine, "engine.path is unset or not a file ("+shown+"); run setup engine")
+	}
+	// The child owns the terminal: a Ctrl-C reaches it, and this process catches its own and
+	// discards it while it waits (never signal.Ignore, which a child inherits on Unix).
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt)
+	code, err := spawn.EngineLoginConsole(ctx, engine, dir)
+	signal.Stop(interrupts)
+	if err != nil {
+		return control.NewError(CodeLoginFailed, "the engine's sign-in could not start ("+control.OneLine(err.Error())+"); "+id+" is still "+rec.Status)
+	}
+	if code != 0 {
+		return control.NewError(CodeLoginFailed, "the engine's sign-in exited "+exitCodeText(code)+"; "+id+" is still "+rec.Status)
+	}
+	if err := spawn.EngineLoginStatus(engine, dir); err != nil {
+		return control.NewError(CodeLoginUnconfirmed, "the engine exited 0 but reports no sign-in; "+id+" is still "+rec.Status)
+	}
+	return recordLogin(ctx, env, id, true)
+}
+
+// exitCodeText is an exit code as login-failed prints it: decimal, or above 255 in hex, the form
+// Windows' NTSTATUS codes are known by (0xC000013A, the console closed or Ctrl-C).
+func exitCodeText(code int) string {
+	if code > 255 {
+		return "0x" + strings.ToUpper(strconv.FormatUint(uint64(code), 16))
+	}
+	return strconv.Itoa(code)
+}
+
+// loginRecord is the credential's record: from the bot, or with fallback (--print) from the
+// store file when no bot answers it, as credential show reads it.
+func loginRecord(ctx context.Context, env *Env, id string, fallback bool) (credentials.Record, error) {
+	args, err := json.Marshal(map[string]string{"id": id})
+	if err != nil {
+		return credentials.Record{}, err
+	}
+	raw, err := callBot(ctx, env.Root, "credential.show", args, nil)
+	var ce *control.Error
+	if err != nil && fallback && errors.As(err, &ce) && (ce.Code == control.CodeNotRunning ||
+		ce.Code == control.CodeUnknownCommand || ce.Code == control.CodeStarting) {
+		r, oerr := openStore(env)
+		if oerr != nil {
+			return credentials.Record{}, oerr
+		}
+		defer r.Close()
+		rec, serr := credentials.Show(r, id)
+		if serr != nil {
+			return rec, credentialError(serr)
+		}
+		return rec, nil
+	}
+	if err != nil {
+		return credentials.Record{}, err
+	}
+	var w credentialRecord
+	if err := json.Unmarshal(raw, &w); err != nil {
+		return credentials.Record{}, err
+	}
+	rec := credentials.Record{ID: w.ID, Kind: w.Kind, Provider: w.Provider, Label: w.Label, Status: w.Status,
+		AddedAt: w.AddedAt, StoreRef: w.StoreRef}
+	if w.User != nil {
+		rec.User = *w.User
+	}
+	if w.LastUsedAt != nil {
+		rec.LastUsedAt = *w.LastUsedAt
+	}
+	return rec, nil
+}
+
+// recordLogin has the bot record the credential usable (credential.login with done) and prints
+// the list line. signedIn: the engine's sign-in has just succeeded, so a bot that stopped
+// answering since says what is left to do.
+func recordLogin(ctx context.Context, env *Env, id string, signedIn bool) error {
+	args, err := json.Marshal(struct {
+		ID   string `json:"id"`
+		Done bool   `json:"done"`
+	}{id, true})
+	if err != nil {
+		return err
+	}
+	raw, err := callBot(ctx, env.Root, "credential.login", args, nil)
+	if signedIn && isNotRunning(err) {
+		return control.NewError(control.CodeNotRunning, "signed in but not recorded; start the bot, then run credential login "+id+" --done")
+	}
+	if err != nil {
+		return err
+	}
+	return env.Out.Result(raw, recordColumns)
+}
+
+// printLoginCommands is --print: `sh  <command>` and `powershell  <command>`, or with --json
+// one object of the two.
+func printLoginCommands(env *Env, dir, engine string) error {
+	sh, ps := credentials.LoginCommands(dir, engine)
+	if env.JSON {
+		out, err := encodeAny(loginCommandsResult{sh, ps})
+		if err != nil {
+			return err
+		}
+		return env.Out.Result(out, nil)
+	}
+	cols := []string{"shell", "command"}
+	for _, row := range [][2]string{{"sh", sh}, {"powershell", ps}} {
+		out, err := json.Marshal(map[string]string{"shell": row[0], "command": row[1]})
+		if err != nil {
+			return err
+		}
+		if err := env.Out.Record(out, cols); err != nil {
+			return err
+		}
+	}
+	return nil
 }

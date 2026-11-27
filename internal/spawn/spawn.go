@@ -32,6 +32,7 @@ const (
 	CodeHarness     = "harness"      // harness-create or harness-remove failed
 	CodeBadDelivery = "bad-delivery" // a Spec without its credential or home
 	CodeBackendHeld = "preflight-backend"
+	CodeLoginStatus = "login-status" // the engine's auth status did not report a sign-in
 )
 
 // DefaultInterrupt is spawn.interruptTimeoutSeconds when unset (03-architecture.md).

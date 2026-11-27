@@ -655,20 +655,37 @@ func couldNotStartText(reason string) string { return "Could not start a session
 // two forms by who asks (the owner's answer 2026-10-31): the owner gets the host command, host
 // being the prefix every printed host command takes (Config.HostCommand), a member what the
 // owner does for them. Who the owner is (the bot application's owner): pending the owner's
-// review, 2026-10-31.
+// review, 2026-10-31. The command on a line of its own (hostLoginLines): pending the owner's
+// review, 2026-11-27.
 func subscriptionReadyText(id string, owner bool, host string) string {
 	if owner {
-		return id + " is added. Sign it in on the host: " + host + " credential login " + id
+		return id + " is added. Sign it in on the host:" + hostLoginLines(id, host)
 	}
 	return id + " is added. The owner signs it in on the host and sends you a link; reply with the code."
+}
+
+// spaceText is 04's S11.space (approved 2026-11-27): after a command printed on a line of its
+// own whose program path is quoted, which PowerShell runs only after `& `.
+const spaceText = "In PowerShell, type & and a space before that line."
+
+// hostLoginLines is the host sign-in command on a line of its own after the sentence that names
+// it (P50: it runs the engine's own sign-in in the owner's terminal), and spaceText on the next
+// line when the command opens with a quote.
+func hostLoginLines(id, host string) string {
+	lines := "\n" + host + " credential login " + id
+	if strings.HasPrefix(host, `"`) {
+		lines += "\n" + spaceText
+	}
+	return lines
 }
 
 // withDefaultText adds to a /credential add reply that the credential became the member's
 // default, their first (the rule is the owner's answer 2026-10-31; the sentence `It is your
 // default.` is pending the owner's review, 2026-10-31): a sentence of its own, on a line of its
-// own after a reply that ends in a command, so the command is copied alone.
+// own after a reply of several lines or one that ends in a command, so the command is copied
+// alone.
 func withDefaultText(reply string) string {
-	if strings.HasSuffix(reply, ".") {
+	if strings.HasSuffix(reply, ".") && !strings.Contains(reply, "\n") {
 		return reply + " It is your default."
 	}
 	return reply + "\nIt is your default."
@@ -735,10 +752,14 @@ func credentialDefaultText(id string) string {
 	return "Sessions you start use " + id + " from now on."
 }
 
-// loginOnHostText is /credential login with the relay off. not 04: 04 gives the relay's
-// wording only; this is the subscription reply's host route.
-func loginOnHostText(id string) string {
-	return "the owner finishes the login on the host (`broodforge credential login " + id + "` prints the command) and sends you the sign-in link."
+// loginOnHostText is 04's reply to /credential login with the relay off, in two forms by who
+// asks: the owner gets the host command on a line of its own (hostLoginLines), a member what the
+// owner does for them. Pending the owner's review, 2026-11-27.
+func loginOnHostText(id string, owner bool, host string) string {
+	if owner {
+		return "Sign " + id + " in on the host:" + hostLoginLines(id, host)
+	}
+	return "The owner signs " + id + " in on the host and sends you a link; reply with the code."
 }
 
 // startedText is the start's ephemeral reply, naming the venue (a dry run's is the session id).

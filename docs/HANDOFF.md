@@ -14,7 +14,7 @@ Updated: 2026-11-27 by main session (weekly meter reset to 12%; account jdorje)
 
 1. `runner`: check the live root answers and both old roots do not, then `rm -rf server-root try.key './~'`
    (always `'./~'`, never a bare `~`).
-2. P50 (`credential login` runs the sign-in; `08-implementation-plan-credential-login.md`), then the
+2. P50 built and reviewed 2026-11-27 (owner step: `credential login` on the live root); then the
    `tester` fix of `2026-11-27-register-reply-loses-brackets-and-repeats-an-unchanged-pair.md`; P51 (the DM
    relay, off by default) after P50. The owner reviews the pending P45 and P50/P51 texts first.
 3. P46, P47, P48, then P49 (the boot start, `docs/design/08-implementation-plan-setup-boot.md`, planned and

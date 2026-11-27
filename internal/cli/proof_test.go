@@ -4,6 +4,7 @@ package cli_test
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -23,7 +24,11 @@ import (
 func TestMain(m *testing.M) {
 	config.MachineLiterals = func() []config.MachineLiteral { return nil }
 	spawntest.Main()
-	os.Exit(clitest.Main(m))
+	code := clitest.Main(m)
+	if loginStandinPath != "" {
+		_ = os.RemoveAll(filepath.Dir(loginStandinPath))
+	}
+	os.Exit(code)
 }
 
 func want(t *testing.T, r clitest.Result, code int, stdout, stderr string) {

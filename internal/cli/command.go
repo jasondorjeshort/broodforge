@@ -22,8 +22,9 @@ const (
 	// ClassRead commands ask the socket and, with no socket, run Local, which opens
 	// data/store.sqlite read-only (ADR 0021).
 	ClassRead
-	// ClassFile commands, marked `(file)` in 05, run Local on the files under the root and
-	// never touch the socket.
+	// ClassFile commands, marked `(file)` in 05, run Local on the files under the root; execute
+	// never sends them to the socket, though a Local may make its own calls to the bot
+	// (`discord inject`, `credential login`).
 	ClassFile
 	// ClassStandalone commands (hook, engine-entry, setup) run Local and need no root: setup is
 	// 05-cli-conventions.md's exception to the missing-root rule, its default root its own.

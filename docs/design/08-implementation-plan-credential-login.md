@@ -27,7 +27,7 @@ Implements: ADR 0022 (Amendments from the login relay's build, 2026-11-27, the f
 `05-debug-interface-credentials.md` (Credentials; The host sign-in); `04-ux.md` (Credentials: the reply to
 `/credential add` and the relay-off reply to `/credential login`); the idea
 `../ideas/2026-11-26-printed-commands-mix-backslash-and-slash-paths.md` (Open: the bot's half; its quoting
-rule is taken as it stands there). Read first: `docs/reference/go-on-windows.md`,
+rule is taken as it stands there) [no-check: the idea is deleted in P50's commit; git has it]. Read first: `docs/reference/go-on-windows.md`,
 `../findings/2026-10-15-spike-login-claims-for-adr-0020.md` and `spike/login.ts` (C25's piped shape and the
 `auth status` exit code), `decisions/0027-setup-guided.md` (The sign-in on a same-account root: P48 reuses
 the login functions this pass adds to `internal/spawn/`).

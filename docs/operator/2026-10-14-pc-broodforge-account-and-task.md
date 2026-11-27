@@ -16,7 +16,7 @@ One interactive login, once: sign out, sign in as `broodforge`, let the profile 
 claude --version
 ```
 
-Do not run `claude` login for the instance here; credentials are delivered by `credential login <id>` (not yet built) later. Back as the owner, create the task. `<broodforge command>` is the instance start command, named by the design and not yet built:
+Do not run `claude` login for the instance here; credentials are signed in later, and not by `credential login <id>` from the owner's shell, which refuses a directory another account owns (`login-account`): on this account's root the sign-in is `setup login <id>` (P48). Back as the owner, create the task. `<broodforge command>` is the instance start command, named by the design and not yet built:
 
 ```
 $action = New-ScheduledTaskAction -Execute "<broodforge command>" -Argument "start"

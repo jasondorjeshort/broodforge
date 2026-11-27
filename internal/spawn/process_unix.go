@@ -62,3 +62,12 @@ func exitOf(state *os.ProcessState, e *Exit) {
 // JoinKillOnCloseJob is Windows' (ADR 0023); on Linux systemd's KillMode=mixed ends the
 // leftovers with the unit, so it does nothing.
 func JoinKillOnCloseJob() error { return nil }
+
+// ownsDir reports whether dir's owner is the caller's effective uid.
+func ownsDir(dir string, fi os.FileInfo) (bool, error) {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return false, &os.PathError{Op: "owner", Path: dir, Err: syscall.ENOTSUP}
+	}
+	return int(st.Uid) == os.Geteuid(), nil
+}

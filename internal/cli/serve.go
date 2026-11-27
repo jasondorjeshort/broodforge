@@ -345,7 +345,7 @@ func startBot(env *Env) (*bot, error) {
 		fmt.Fprintf(env.Stderr, "warning: serve: the bot is in no job of its own: %v\n", err)
 	}
 	if b.creds, err = credentials.NewService(b.st, b.aud, credentials.Config{Root: root, KeyFile: keyPath,
-		EnginePath: c.Instance.Engine.Path, Spawn: b.backend}); err != nil {
+		Spawn: b.backend}); err != nil {
 		return fail(stepCredentials, credentialError(err))
 	}
 

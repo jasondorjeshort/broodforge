@@ -19,7 +19,11 @@ import (
 
 func TestMain(m *testing.M) {
 	spawntest.Main()
-	os.Exit(m.Run())
+	code := m.Run()
+	if standinPath != "" {
+		_ = os.RemoveAll(filepath.Dir(standinPath))
+	}
+	os.Exit(code)
 }
 
 func code(err error) string {

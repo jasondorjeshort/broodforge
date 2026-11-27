@@ -166,7 +166,7 @@ VALUES ('1001', 'A', 'a@example.com', 'A', '2026-10-16T00:00:00Z')`)
 	if _, err := Init(keyFile); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := NewService(st, audit.NewWriter(nil), Config{Root: root, KeyFile: keyFile, EnginePath: "C:/Program Files/claude.exe"})
+	svc, err := NewService(st, audit.NewWriter(nil), Config{Root: root, KeyFile: keyFile})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestServiceAPIKey(t *testing.T) {
 	if !Exists(st)(r.ID) || Exists(st)("cred-nope") {
 		t.Error("Exists")
 	}
-	if _, err := svc.LoginCommand(r.ID); code(err) != CodeNotSubscription {
+	if _, err := svc.LoginDone(r.ID); code(err) != CodeNotSubscription {
 		t.Errorf("login of an api key: %v", err)
 	}
 	if _, err := svc.Remove(r.ID); err != nil {
@@ -239,13 +239,6 @@ func TestServiceSubscription(t *testing.T) {
 	}
 	if st, err := os.Stat(r.StoreRef); err != nil || !st.IsDir() {
 		t.Errorf("harness-create made no %s: %v", r.StoreRef, err)
-	}
-	cmd, err := svc.LoginCommand(r.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "CLAUDE_CONFIG_DIR=" + shellQuote(r.StoreRef) + " 'C:/Program Files/claude.exe' auth login"; cmd != want {
-		t.Errorf("login command\n got %q\nwant %q", cmd, want)
 	}
 	done, err := svc.LoginDone(r.ID)
 	if err != nil || done.Status != StatusUsable {
@@ -309,7 +302,7 @@ func TestServiceBotToken(t *testing.T) {
 	if v, err := BotToken(st, root, filepath.Join(root, "test.key"), r.ID); err != nil || string(v) != "placeholder" {
 		t.Errorf("BotToken: %q %v", v, err)
 	}
-	if _, err := svc.LoginCommand(r.ID); code(err) != CodeBadKind {
+	if _, err := svc.LoginDone(r.ID); code(err) != CodeBadKind {
 		t.Errorf("login of a bot token: %v", err)
 	}
 	if _, err := svc.Secret(r.ID); code(err) != CodeBadKind {

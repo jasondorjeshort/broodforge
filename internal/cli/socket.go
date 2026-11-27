@@ -14,8 +14,8 @@ import (
 // socketCall sends the command over the control socket of env.Root and prints each event as
 // it arrives, then the result.
 func socketCall(ctx context.Context, cmd *Command, env *Env) error {
-	addr, err := socketAddress(env.Root)
-	if err != nil {
+	// The address first, so a root without a usable config refuses before stdin is read.
+	if _, err := socketAddress(env.Root); err != nil {
 		return err
 	}
 	args, err := cmd.wireArgs(env)
@@ -34,17 +34,7 @@ func socketCall(ctx context.Context, cmd *Command, env *Env) error {
 		}
 		return env.Out.Event(ev, cols)
 	}
-	result, err := control.Do(ctx, addr, cmd.wireCmd(), args, onEvent)
-	var ce *control.Error
-	if errors.As(err, &ce) && ce.Code == control.CodeNotRunning {
-		// config/ may name another instance than the bot runs as (an edit not yet reloaded,
-		// or one the bot refused): the bot listens under its last-good copy's name.
-		if alt, ok := lastGoodAddress(env.Root, addr); ok {
-			if r, aerr := control.Do(ctx, alt, cmd.wireCmd(), args, onEvent); !isNotRunning(aerr) {
-				result, err = r, aerr
-			}
-		}
-	}
+	result, err := callBot(ctx, env.Root, cmd.wireCmd(), args, onEvent)
 	if err != nil {
 		return err
 	}
@@ -52,6 +42,27 @@ func socketCall(ctx context.Context, cmd *Command, env *Env) error {
 		return render(env, result)
 	}
 	return env.Out.Result(result, cmd.Columns)
+}
+
+// callBot sends one request to the bot of root and returns its result: socketCall's call, and
+// a local command's own calls (credential login).
+func callBot(ctx context.Context, root, wire string, args json.RawMessage, onEvent func(json.RawMessage) error) (json.RawMessage, error) {
+	addr, err := socketAddress(root)
+	if err != nil {
+		return nil, err
+	}
+	result, err := control.Do(ctx, addr, wire, args, onEvent)
+	var ce *control.Error
+	if errors.As(err, &ce) && ce.Code == control.CodeNotRunning {
+		// config/ may name another instance than the bot runs as (an edit not yet reloaded,
+		// or one the bot refused): the bot listens under its last-good copy's name.
+		if alt, ok := lastGoodAddress(root, addr); ok {
+			if r, aerr := control.Do(ctx, alt, wire, args, onEvent); !isNotRunning(aerr) {
+				result, err = r, aerr
+			}
+		}
+	}
+	return result, err
 }
 
 // renderers prints, per command, a result whose text form is not one record of Columns: one

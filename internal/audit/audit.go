@@ -61,6 +61,9 @@ const (
 	// KindEnginePromptToolMissing is a hook-answered ask on a prompt-mode process that reached a
 	// result with no control_request seen for it (ADR 0029 rule 8): the stdio prompt tool absent.
 	KindEnginePromptToolMissing Kind = "engine-prompt-tool-missing"
+	// KindCredentialLogin is a subscription recorded usable after its sign-in: route host (P50,
+	// no phase, the store change) or, from P51, relay (attempted, then done or failed).
+	KindCredentialLogin Kind = "credential-login"
 )
 
 // Phase marks an action outside the store: attempted before, done or failed after (ADR

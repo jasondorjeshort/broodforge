@@ -290,3 +290,52 @@ func JoinKillOnCloseJob() error {
 	selfJob = job
 	return nil
 }
+
+// ownsDir reports whether dir's owner is the caller's own user, or the Administrators group
+// while the caller's token lists that group, enabled or deny-only: a bot a task started under
+// an administrator's account creates files the group owns (ADR 0022, Amendments from the
+// control pipe fix), so a second administrator passes too, which is stated and accepted. The
+// directory is opened without FILE_FLAG_OPEN_REPARSE_POINT, so a junction or symlink is judged
+// by the folder it reaches, not by the link's own owner.
+func ownsDir(dir string, _ os.FileInfo) (bool, error) {
+	name, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return false, &os.PathError{Op: "owner", Path: dir, Err: err}
+	}
+	h, err := windows.CreateFile(name, windows.READ_CONTROL,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return false, &os.PathError{Op: "owner", Path: dir, Err: err}
+	}
+	defer windows.CloseHandle(h)
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return false, &os.PathError{Op: "owner", Path: dir, Err: err}
+	}
+	owner, _, err := sd.Owner()
+	if err != nil || owner == nil {
+		return false, &os.PathError{Op: "owner", Path: dir, Err: errors.New("no owner in the security descriptor")}
+	}
+	token := windows.GetCurrentProcessToken()
+	user, err := token.GetTokenUser()
+	if err != nil {
+		return false, err
+	}
+	if owner.Equals(user.User.Sid) {
+		return true, nil
+	}
+	if !owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
+		return false, nil
+	}
+	groups, err := token.GetTokenGroups()
+	if err != nil {
+		return false, err
+	}
+	for _, g := range groups.AllGroups() {
+		if g.Sid.Equals(owner) && g.Attributes&(windows.SE_GROUP_ENABLED|windows.SE_GROUP_USE_FOR_DENY_ONLY) != 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}

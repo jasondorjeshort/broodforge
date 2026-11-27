@@ -82,7 +82,7 @@ VALUES ('1001', 'A Person', 'a@example.com', 'A', '2026-10-16T00:00:00Z')`)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := credentials.NewService(st, audit.NewWriter(nil), credentials.Config{Root: root, KeyFile: keyFile, EnginePath: exe})
+	svc, err := credentials.NewService(st, audit.NewWriter(nil), credentials.Config{Root: root, KeyFile: keyFile})
 	if err != nil {
 		t.Fatal(err)
 	}

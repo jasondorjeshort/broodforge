@@ -117,6 +117,8 @@ var graph = map[string]entry{
 
 	// 08 P1: importfixture, a `go run` tool, not a subcommand.
 	"internal/tools/importfixture": {"docs/design/08-implementation-plan.md P1 (importfixture)", nil},
+	// 08 P50: loginstandin, the stand-in engine of the sign-in's tests and repro script.
+	"internal/tools/loginstandin": {"docs/design/08-implementation-plan-credential-login.md P50 (loginstandin)", nil},
 	// tests/README.md, hook/linkworld: the trees the hook cases resolve against.
 	"tests/hook/linkworld/canonicaltree": {"tests/README.md (hook/linkworld)", nil},
 	"tests/hook/linkworld/sessiontree":   {"tests/README.md (hook/linkworld)", nil},

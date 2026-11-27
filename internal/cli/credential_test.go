@@ -45,7 +45,7 @@ VALUES ('1001', 'A', 'a@example.com', 'A', '2026-10-16T00:00:00Z')`)
 	if _, err := credentials.Init(keyFile); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := credentials.NewService(st, audit.NewWriter(nil), credentials.Config{Root: root, KeyFile: keyFile, EnginePath: "/opt/claude"})
+	svc, err := credentials.NewService(st, audit.NewWriter(nil), credentials.Config{Root: root, KeyFile: keyFile})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestProofCredentials(t *testing.T) {
 	want(t, runStdin(t, nil, "x", "--root", root, "credential", "add", "--kind", "api-key", "--user", "1002", "--label", "t"), 1, "",
 		"error: unknown-user: 1002 is not registered\n")
 
-	// A subscription: needs-login, the login command, then --done.
+	// A subscription: needs-login, then --done (the sign-in itself: TestCredentialLogin).
 	r = runStdin(t, nil, "", "--root", root, "credential", "add", "--kind", "subscription", "--user", "1001", "--label", "owner")
 	sub := strings.TrimSuffix(r.Stdout, "\n")
 	if r.Code != 0 || !credID.MatchString(sub) {
@@ -123,8 +123,6 @@ func TestProofCredentials(t *testing.T) {
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		t.Errorf("harness-create made no %s: %v", dir, err)
 	}
-	want(t, clitest.Run(t, nil, "--root", root, "credential", "login", sub), 0,
-		"CLAUDE_CONFIG_DIR="+dir+" /opt/claude auth login\n", "")
 	want(t, clitest.Run(t, nil, "--root", root, "credential", "login", id), 1, "",
 		"error: not-subscription: "+id+" is an api-key credential\n")
 	want(t, clitest.Run(t, nil, "--root", root, "credential", "login", "--done", sub), 0, sub+"  subscription  1001  owner  usable  -\n", "")
