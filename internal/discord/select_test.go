@@ -386,7 +386,7 @@ func liveHeader(t *testing.T) (*liveHarness, string) {
 	t.Helper()
 	h := newLiveHarness(t)
 	for _, u := range [][2]string{{"1001", "Ada Example"}, {"1002", "Bob Example"}} {
-		if _, err := h.svc.Register(u[0], u[1], strings.ToLower(strings.Fields(u[1])[0])+"@example.com", session.ActorHost); err != nil {
+		if _, _, err := h.svc.Register(u[0], u[1], strings.ToLower(strings.Fields(u[1])[0])+"@example.com", session.ActorHost); err != nil {
 			t.Fatal(err)
 		}
 	}

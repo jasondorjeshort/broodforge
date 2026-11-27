@@ -503,16 +503,15 @@ func (a *Adapter) slash(ctx context.Context, in Inbound, sl Slash) (Reply, error
 	}
 	switch sl.Kind {
 	case SlashRegister:
-		old, had, err := a.svc.Registered(in.User)
+		r, ch, err := a.svc.Register(in.User, sl.Options["name"], sl.Options["email"], in.User)
 		if err != nil {
 			return Reply{}, err
 		}
-		r, err := a.svc.Register(in.User, sl.Options["name"], sl.Options["email"], in.User)
-		if err != nil {
-			return Reply{}, err
-		}
-		if had {
-			return ephemeral(updatedText(old.Name, old.Email, r.Name, r.Email)), nil
+		switch {
+		case ch.Unchanged:
+			return ephemeral(unchangedText(r.Name, r.Email)), nil
+		case ch.Had:
+			return ephemeral(updatedText(ch.OldName, ch.OldEmail, r.Name, r.Email)), nil
 		}
 		return ephemeral(registeredText(r.Name, r.Email)), nil
 	case SlashSessionStart:

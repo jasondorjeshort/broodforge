@@ -632,12 +632,22 @@ const (
 	lobbyHintText     = "Start a session with the button above or /session start; this channel is the lobby."
 )
 
+// pairText is `Name <email>` for a Discord reply: Discord reads a bare <...> as its own markup and
+// drops the brackets, so they are escaped (04, Registration; approved 2026-11-27).
+func pairText(name, email string) string {
+	return name + ` \<` + email + `\>`
+}
+
 func registeredText(name, email string) string {
-	return "Registered. Commits you drive are authored as " + name + " <" + email + ">.\nNext: add a credential with /credential add, then start a session from a project channel."
+	return "Registered. Commits you drive are authored as " + pairText(name, email) + ".\nNext: add a credential with /credential add, then start a session from a project channel."
 }
 
 func updatedText(oldName, oldEmail, name, email string) string {
-	return "Updated: was " + oldName + " <" + oldEmail + ">, now " + name + " <" + email + ">."
+	return "Updated. Commits you drive are now authored as " + pairText(name, email) + " (was " + pairText(oldName, oldEmail) + ")."
+}
+
+func unchangedText(name, email string) string {
+	return "Already registered as " + pairText(name, email) + "; nothing changed."
 }
 
 func startRolesText(channel string) string {

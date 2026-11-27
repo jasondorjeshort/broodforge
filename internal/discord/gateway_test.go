@@ -546,8 +546,9 @@ func TestLiveSession(t *testing.T) {
 	if c, ok := h.rest.find("CreateInteractionResponse", func(c restCall) bool { return c.args[1] == "tok-11" }); !ok || c.body != `{"type":5,"data":{"flags":64}}` {
 		t.Errorf("register defer: %+v", c)
 	}
-	if !strings.Contains(text("tok-11"), "Registered. Commits you drive are authored as Ada Example") {
-		t.Errorf("register reply: %s", text("tok-11"))
+	reply, _ := h.rest.find("UpdateInteractionResponse", func(c restCall) bool { return c.args[1] == "tok-11" })
+	if !strings.Contains(content(reply), `Registered. Commits you drive are authored as Ada Example \<ada@example.com\>.`) {
+		t.Errorf("register reply: %s", content(reply))
 	}
 	if _, err := h.svc.SetDefault("1001", "cred-x", session.ActorHost); err != nil {
 		t.Fatal(err)

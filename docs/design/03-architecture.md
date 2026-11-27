@@ -36,7 +36,7 @@ behaviour reachable from Discord only is a bug. N-26: each session's turn is its
 awaits another session, and store writes are short transactions (ADR 0021): a stuck engine delays only its own session, until a person stops or ends it.
 
 Registration and participants (R-01 to R-04, R-13, R-25, N-18). `discord` owns the register command: one registration
-per Discord user id; registering again replaces name and email with an audit event (R-02). `session` owns participants:
+per Discord user id; registering again replaces name and email with an audit event (R-02); a pair equal to the stored one writes nothing (04). `session` owns participants:
 the driver is the starter, fixed for the session; a writer becomes a contributor on their first accepted message (R-13).
 Interrupt and end are permitted to the channel's `answer` list (owner decision 8 in 04); `setMode` is the driver's.
 `discord` looks up the roles held at that moment on every message and click (R-25, N-18), never writes one (R-04); the

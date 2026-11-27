@@ -18,30 +18,50 @@ const maxNameRunes = 100
 // userIDRE is a Discord user id: a snowflake, decimal digits.
 var userIDRE = regexp.MustCompile(`^[0-9]{1,20}$`)
 
+// RegisterChange says what Register found: Had is a registration that existed (OldName and
+// OldEmail its pair), Unchanged that the pair given equals it, so nothing was written.
+type RegisterChange struct {
+	Had               bool
+	OldName, OldEmail string
+	Unchanged         bool
+}
+
 // Register is 04's /register and 05's `register <user id> --name --email`: one registration
-// per Discord user id; registering again replaces name and email (R-02). Either way it writes
-// registration-changed, with the old pair when there was one.
-func (s *Service) Register(user, name, email, actor string) (Registration, error) {
+// per Discord user id; registering again replaces name and email (R-02). It writes
+// registration-changed, with the old pair when there was one, except for a pair equal to the
+// stored one (name trimmed, email exact): that writes nothing and reports Unchanged.
+func (s *Service) Register(user, name, email, actor string) (Registration, RegisterChange, error) {
+	var ch RegisterChange
 	if !userIDRE.MatchString(user) {
-		return Registration{}, badArgs(quote(user) + " is not a Discord user id")
+		return Registration{}, ch, badArgs(quote(user) + " is not a Discord user id")
 	}
 	name = strings.TrimSpace(name)
 	switch {
 	case name == "" || utf8.RuneCountInString(name) > maxNameRunes:
-		return Registration{}, s.refuse(actorOf(actor), "", "register", "name",
+		return Registration{}, ch, s.refuse(actorOf(actor), "", "register", "name",
 			&Error{CodeBadRegistration, "the name must be 1 to 100 characters"})
 	case !strings.Contains(email, "@") || strings.ContainsAny(email, " \t\r\n"):
-		return Registration{}, s.refuse(actorOf(actor), "", "register", "email",
+		return Registration{}, ch, s.refuse(actorOf(actor), "", "register", "email",
 			&Error{CodeBadRegistration, "the email must contain @ and no spaces"})
 	}
 	now := s.stamp()
 	err := s.cfg.Store.Write(func(tx *store.Tx) error {
-		var old string
 		if err := tx.Query("SELECT git_name, git_email FROM registration WHERE user_id = ?", []store.Value{store.Text(user)},
-			func(r *store.Row) error { old = r.Text(0) + " <" + r.Text(1) + ">"; return nil }); err != nil {
+			func(r *store.Row) error {
+				ch = RegisterChange{Had: true, OldName: r.Text(0), OldEmail: r.Text(1)}
+				return nil
+			}); err != nil {
 			return err
 		}
-		if old == "" {
+		if ch.Had && ch.OldName == name && ch.OldEmail == email {
+			ch.Unchanged = true
+			return nil
+		}
+		old := ""
+		if ch.Had {
+			old = ch.OldName + " <" + ch.OldEmail + ">"
+		}
+		if !ch.Had {
 			if _, err := tx.Exec(`INSERT INTO registration (user_id, git_name, git_email, display_name, registered_at)
 VALUES (?, ?, ?, '', ?)`, store.Text(user), store.Text(name), store.Text(email), store.Text(now)); err != nil {
 				return err
@@ -55,9 +75,10 @@ VALUES (?, ?, ?, '', ?)`, store.Text(user), store.Text(name), store.Text(email),
 		return err
 	})
 	if err != nil {
-		return Registration{}, err
+		return Registration{}, ch, err
 	}
-	return ShowRegistration(s.cfg.Store, user)
+	r, err := ShowRegistration(s.cfg.Store, user)
+	return r, ch, err
 }
 
 // SetDefault is `register set-default <user id> <credential id>`: the credential a session

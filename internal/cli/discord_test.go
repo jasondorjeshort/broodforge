@@ -102,7 +102,7 @@ func TestProofDiscordInject(t *testing.T) {
 		t.Fatalf("status: %d %q", r.Code, r.Stderr)
 	}
 	want(t, run("discord", "inject", "command", "--channel", "100", "--user", "1001", "/register name:Ada Example email:ada@example.com"), 0,
-		`ephemeral  Registered. Commits you drive are authored as Ada Example <ada@example.com>.\nNext: add a credential with /credential add, then start a session from a project channel.`+"\n", "")
+		`ephemeral  Registered. Commits you drive are authored as Ada Example \\<ada@example.com\\>.\nNext: add a credential with /credential add, then start a session from a project channel.`+"\n", "")
 	run("register", "set-default", "1001", "cred-scratch")
 
 	key := "sk-ant-api03-NOTAREALKEYNOTAREALKEY"

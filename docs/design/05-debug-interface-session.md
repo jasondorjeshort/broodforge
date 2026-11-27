@@ -9,7 +9,8 @@ owner's; conventions are `05-cli-conventions.md`'s.
 
 Drive. `broodforge register <discord user id> --name "<git name>" --email <email>` prints the
 record, `<user id>  <name>  <email>  <registered at>  <default credential id or ->`; again
-replaces the pair and writes `registration-changed` with the old one (R-02); a name empty or over
+replaces the pair and writes `registration-changed` with the old one (R-02), but a pair equal to the stored one (name trimmed,
+email exact) writes nothing and prints the record as it was; a name empty or over
 100 characters, or an email without `@` or with a space, is `error: bad-registration: <what>`
 plus `action-refused` (04, Registration); a user id that is not decimal digits is `bad-args`.
 `register list` and `register show <user id>` (`unregistered` for an id the store lacks) print

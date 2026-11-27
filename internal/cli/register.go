@@ -105,7 +105,7 @@ func registerHandlers(svc *session.Service, reg *control.Registry) {
 		if err := json.Unmarshal(call.Args, &a); err != nil {
 			return nil, control.NewError(control.CodeBadArgs, err.Error())
 		}
-		r, err := svc.Register(a.User, a.Name, a.Email, "")
+		r, _, err := svc.Register(a.User, a.Name, a.Email, "")
 		if err != nil {
 			return nil, sessionError(err)
 		}

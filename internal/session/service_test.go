@@ -466,16 +466,23 @@ VALUES ('`+h.root+`/sessions/s0001/tree', 'p', 's0001', 'b', 'active', '2026-10-
 
 func TestRegister(t *testing.T) {
 	h := newHarness(t, "", true)
-	r, err := h.svc.Register("1003", "New Person", "new@example.com", "")
+	r, _, err := h.svc.Register("1003", "New Person", "new@example.com", "")
 	if err != nil || r.Name != "New Person" || r.DefaultCredential != nil {
 		t.Fatalf("register: %+v, %v", r, err)
 	}
-	if _, err := h.svc.Register("1003", "Renamed", "renamed@example.com", ""); err != nil {
+	if _, _, err := h.svc.Register("1003", "Renamed", "renamed@example.com", ""); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(t, h.st, `SELECT count(*) FROM audit_event WHERE kind = 'registration-changed' AND registration_id = '1003'
     AND details LIKE '%"old":"New Person <new@example.com>"%'`); n != 1 {
 		t.Errorf("re-registration did not record the old pair")
+	}
+	rows := count(t, h.st, `SELECT count(*) FROM audit_event WHERE registration_id = '1003'`)
+	if _, ch, err := h.svc.Register("1003", " Renamed ", "renamed@example.com", ""); err != nil || !ch.Unchanged || !ch.Had {
+		t.Errorf("same pair: %+v, %v; want Had and Unchanged", ch, err)
+	}
+	if n := count(t, h.st, `SELECT count(*) FROM audit_event WHERE registration_id = '1003'`); n != rows {
+		t.Errorf("an unchanged pair wrote audit rows: %d -> %d", rows, n)
 	}
 	for _, c := range []struct{ user, name, email, want string }{
 		{"1003", "", "a@example.com", CodeBadRegistration},
@@ -484,7 +491,7 @@ func TestRegister(t *testing.T) {
 		{"1003", "N", "a b@example.com", CodeBadRegistration},
 		{"x1", "N", "a@example.com", CodeBadArgs},
 	} {
-		if _, err := h.svc.Register(c.user, c.name, c.email, ""); code(err) != c.want {
+		if _, _, err := h.svc.Register(c.user, c.name, c.email, ""); code(err) != c.want {
 			t.Errorf("register %q %q %q: %s, want %s", c.user, c.name, c.email, code(err), c.want)
 		}
 	}
