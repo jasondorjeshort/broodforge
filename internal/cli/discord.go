@@ -51,7 +51,11 @@ var discordRender = Command{
 
 // injectArgs is `discord inject`'s one positional, every word after it: the kind, then the
 // kind's own flags and text, parsed by runDiscordInject (the command tree takes two words).
-const injectArgs = "message|click|command"
+const injectArgs = "message|click|command|modal"
+
+// maxModalValue bounds a form's field read from stdin by `discord inject modal`: past any field
+// Discord allows (4000 characters), so the adapter's own bound is what refuses.
+const maxModalValue = 64 << 10
 
 var discordInject = Command{
 	Name:   "discord inject",
@@ -351,15 +355,19 @@ type injectRequest struct {
 	CustomID string   `json:"customId"`
 	Values   []string `json:"values,omitempty"`
 	Owner    string   `json:"owner,omitempty"` // --owner: the owner's id a dry run cannot read from Discord
+	// Field is `modal`'s one field, read from stdin so no value (a code, a key) stands in an
+	// argument list.
+	Field string `json:"field,omitempty"`
 }
 
 // runDiscordInject parses `discord inject message --channel <id> --user <id> --roles <ids>
-// "<text>"` or `discord inject click --custom-id <id> [--value <v>] --user <id> --roles <ids>`
-// and sends it to the bot, which runs the adapter's handlers (refused on a live instance).
+// "<text>"`, `discord inject click --custom-id <id> [--value <v>] --user <id> --roles <ids>` or
+// `discord inject modal --custom-id <id> --user <id>` (the form's one field on stdin) and sends
+// it to the bot, which runs the adapter's handlers (refused on a live instance).
 func runDiscordInject(ctx context.Context, env *Env) error {
 	args := env.Strings(injectArgs)
-	if len(args) == 0 || (args[0] != "message" && args[0] != "click" && args[0] != "command") {
-		return &usageError{"discord inject: want message, click or command"}
+	if len(args) == 0 || (args[0] != "message" && args[0] != "click" && args[0] != "command" && args[0] != "modal") {
+		return &usageError{"discord inject: want message, click, command or modal"}
 	}
 	kind := args[0]
 	fs := flag.NewFlagSet("discord inject "+kind, flag.ContinueOnError)
@@ -382,17 +390,29 @@ func runDiscordInject(ctx context.Context, env *Env) error {
 		texts = append(texts, fs.Arg(0))
 		rest = fs.Args()[1:]
 	}
+	byID := kind == "click" || kind == "modal"
 	switch {
 	case *user == "":
 		return &usageError{"discord inject " + kind + ": --user is required"}
-	case kind != "click" && (*channel == "" || len(texts) != 1):
+	case !byID && (*channel == "" || len(texts) != 1):
 		return &usageError{"discord inject " + kind + ": --channel <id> and one \"<text>\" are required"}
-	case kind == "click" && (*customID == "" || len(texts) != 0):
-		return &usageError{"discord inject click: --custom-id <id> is required and takes no text"}
+	case byID && (*customID == "" || len(texts) != 0):
+		return &usageError{"discord inject " + kind + ": --custom-id <id> is required and takes no text"}
 	case kind != "click" && *value != "":
 		return &usageError{"discord inject " + kind + ": --value goes with click"}
 	}
 	r := injectRequest{Kind: kind, Channel: *channel, User: *user, Roles: *roles, Text: strings.Join(texts, ""), CustomID: *customID, Owner: *owner}
+	if kind == "modal" {
+		b, err := io.ReadAll(io.LimitReader(env.Stdin, maxModalValue+1))
+		if err != nil {
+			return &usageError{"discord inject modal: cannot read stdin: " + err.Error()}
+		}
+		if len(b) > maxModalValue {
+			return &usageError{"discord inject modal: the field on stdin is over 65536 bytes"}
+		}
+		// One trailing newline is dropped, so `printf 'x\n'` and `echo x` give the same value.
+		r.Field = strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
+	}
 	if *value != "" {
 		r.Values = []string{*value}
 	}
@@ -457,6 +477,8 @@ func DiscordHandlers(a *discord.Adapter, svc *session.Service) func(*control.Reg
 			switch r.Kind {
 			case "click":
 				rep, err = a.Click(ctx, in)
+			case "modal":
+				rep, err = a.Modal(in, r.Field)
 			case "command":
 				rep, err = a.Command(ctx, in)
 			default:
@@ -764,9 +786,48 @@ func printListing(out *Printer, res discord.ListResult, jsonMode bool, kinds map
 	return nil
 }
 
-// discordCredentials is /credential's view of the credential store (discord.Credentials): the
-// caller is the user and the audit actor; a refusal becomes the session service's error type.
-type discordCredentials struct{ svc *credentials.Service }
+// discordCredentials is /credential's view of the credential store and the login relay
+// (discord.Credentials): the caller is the user and the audit actor; a refusal becomes the
+// session service's error type. relay nil refuses every login relay-off.
+type discordCredentials struct {
+	svc   *credentials.Service
+	relay *credentials.Relay
+}
+
+// StartLogin is the relay's Start, its updates handed on as the adapter's type.
+func (d discordCredentials) StartLogin(user, id string, notify func(discord.LoginUpdate)) (string, error) {
+	if d.relay == nil {
+		return "", &session.Error{Code: discord.CodeRelayOff, Message: "the login relay is not running"}
+	}
+	nonce, err := d.relay.Start(user, id, func(u credentials.LoginUpdate) {
+		up := discord.LoginUpdate{Nonce: u.Nonce, Link: u.Link, Reason: u.Reason, EngineLine: u.EngineLine}
+		switch u.Kind {
+		case credentials.UpdateLink:
+			up.Kind = discord.LoginLink
+		case credentials.UpdateDone:
+			up.Kind = discord.LoginDone
+		case credentials.UpdateFailed:
+			up.Kind = discord.LoginFailed
+		}
+		notify(up)
+	})
+	return nonce, asSessionError(err)
+}
+
+// SubmitCode is the relay's Submit.
+func (d discordCredentials) SubmitCode(user, id, nonce, code string) error {
+	if d.relay == nil {
+		return &session.Error{Code: discord.CodeRelayEnded, Message: "this sign-in has ended"}
+	}
+	return asSessionError(d.relay.Submit(user, id, nonce, code))
+}
+
+// CancelLogin is the relay's Cancel.
+func (d discordCredentials) CancelLogin(id, nonce, reason string) {
+	if d.relay != nil {
+		d.relay.Cancel(id, nonce, reason)
+	}
+}
 
 func credentialInfo(r credentials.Record) discord.CredentialInfo {
 	return discord.CredentialInfo{ID: r.ID, Kind: r.Kind, Label: r.Label, Status: r.Status, LastUsedAt: r.LastUsedAt}

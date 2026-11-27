@@ -772,6 +772,75 @@ func loginOnHostText(id string, owner bool, host string) string {
 	return "The owner signs " + id + " in on the host and sends you a link; reply with the code."
 }
 
+// The login relay's texts (04, Credentials, with relay.loginByDirectMessage on). Standing from
+// 2026-10-14: relayDoneText, dmRefusedText, relayNoCodeText and relayExitText. Pending the
+// owner's review, 2026-11-27: every other one 04 words. not 04, the coder's: relayExitBareText,
+// relayStoppingText and relayNotYoursText; the coordinator's: relayNotRecordedText,
+// notLoginButtonText and notLoginFormText.
+
+// subscriptionRelayText is /credential add kind:subscription's reply to the owner and a member
+// alike while the relay is on.
+func subscriptionRelayText(id string) string {
+	return id + " is added. Sign it in with /credential login id:" + id + "; Broodforge sends you the link by direct message."
+}
+
+// checkDMText answers /credential login once the link is out by direct message.
+const checkDMText = "Check your direct messages from Broodforge."
+
+// relayLinkText is the direct message: the link, unmasked (the one text past the outbound mask),
+// and what to do with the button under it.
+func relayLinkText(url string) string {
+	return "Sign in at " + url + ", then press Enter code and paste the code Claude shows you. The link is valid for 10 min."
+}
+
+// The button and the form only the bot receives.
+const (
+	relayButtonLabel = "Enter code"
+	relayModalTitle  = "Sign-in code"
+	relayFieldLabel  = "Code"
+)
+
+// relayCheckingText replaces the direct message once the form is in, the button gone.
+const relayCheckingText = "Checking the code..."
+
+func relayDoneText(id string) string {
+	return "Signed in. " + id + " is usable. Broodforge did not see or keep your token; Claude Code wrote it into your own login directory on the host."
+}
+
+const (
+	dmRefusedText         = "I cannot message you. Enable direct messages from server members in this server's privacy settings and run /credential login again."
+	relayNoCodeText       = "No code arrived; the login was cancelled. Run /credential login to try again."
+	relayNotConfirmedText = "Login failed: the host could not confirm the sign-in. Run /credential login to try again."
+	relayNoAnswerText     = "Login failed: the host's sign-in did not answer. Run /credential login to try again."
+	relayReplacedText     = "Replaced by a newer sign-in."
+	relayEndedText        = "This sign-in has ended. Run /credential login again."
+	relayBusyText         = "Too many sign-ins are running on this host. Try again in a few minutes."
+	relayExitBareText     = "Login failed: the engine's sign-in exited without a message. Run /credential login to try again."
+	relayStoppingText     = "Broodforge is stopping; run /credential login again once it is back."
+	relayNotYoursText     = "This sign-in is another member's."
+	// not 04 (the coordinator's wording, for the owner): the status confirmed the sign-in but
+	// recording it failed (reason record).
+	relayNotRecordedText = "Signed in, but the host could not record it. Run /credential login to try again."
+	// not 04: a button or a form whose custom id is the relay's prefix but not its shape.
+	notLoginButtonText = "This is not a sign-in button this bot sent."
+	notLoginFormText   = "This is not a sign-in form this bot sent."
+)
+
+// relayExitText is a non-zero exit's edit: the engine's last line, masked by the caller, its own
+// closing full stop folded into 04's; with no line, relayExitBareText.
+func relayExitText(line string) string {
+	line = strings.TrimSuffix(strings.TrimSpace(line), ".")
+	if line == "" {
+		return relayExitBareText
+	}
+	return "Login failed: " + line + "."
+}
+
+// relayOffText replaces the direct message when a reload switched the relay off while it waited.
+func relayOffText(id string) string {
+	return "Sign-in by direct message was switched off on this host, and this sign-in was cancelled. Ask the owner to sign " + id + " in."
+}
+
 // startedText is the start's ephemeral reply, naming the venue (a dry run's is the session id).
 // not 04.
 func startedText(id, venue string) string {

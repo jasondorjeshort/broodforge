@@ -92,9 +92,6 @@ a person's and is one more device on their subscription; an agent never runs it.
 
 ## The login relay (P51)
 
-Until P51 lands, `/credential login` answers the host route with the key false, and with the key true is
-refused `not-built` with the host route in its text, audited `action-refused`. The design from P51 on:
-
 Surface. A member's own `/credential login id:<id>` in Discord, when `relay.loginByDirectMessage` is true
 (the key and its terms: the last section). The bot starts the engine's `auth login` for that credential's
 directory on three pipes through the spawn backend, sends the member the sign-in link by direct message
@@ -133,13 +130,21 @@ drops the `body` attribute of every record. A relay post in the outbox is `<seq>
 
 Drive, on a dry-run root (`discord inject` is refused on a live one). `discord inject command --channel 100
 --user 1001 --roles 10 "/credential login id:<id>"` prints `ephemeral  <04's Check your direct messages
-line>` once the link is out, or the host route with the key off, or a refusal (`not-yours`, `bad-args` for
-an API key, `relay-busy`, `relay-failed` with reason `no-link`). `discord inject click --custom-id
+line>` once the link is out, or the host route with the key off (and when the relay answers `relay-off`,
+a reload having raced the command, the held backend's `preflight-backend`, or `spawn-failed` for a backend
+without `engine.path`), or, for a login that ended before its link, an answer by its reason: an engine
+that exited (`exit`) gets 04's `Login failed: <masked last line>.` as an ephemeral answer, not a refusal,
+so no audit row holds the engine's words; `relay-off`, `shutting-down` and `replaced` their own lines;
+`dm-refused` 04's 50007 line when Discord said 50007, else the did-not-answer line; any other end
+(`no-link`) `relay-failed` with 04's did-not-answer line. The refusals before a start are `not-yours`,
+`bad-args` for an API key, `relay-busy` with 04's too-many line and `shutting-down`; a refusal never
+carries the engine's words, since it is audited with its text. `discord inject click --custom-id
 bfl:<id>:<nonce> --user 1001` prints `modal  bfm:login-code:<id>:<nonce>`, the form's custom id. `printf
 'good-code\n' | broodforge discord inject modal --custom-id bfm:login-code:<id>:<nonce> --user 1001` submits
 the form, its one field read from stdin so no code stands in an argument list; it prints `none  login
-finishing` and the outcome arrives as the message's edit. A click or a submission for a login that has ended
-is `error: relay-ended: <04's text>`; another user's is `not-yours`. `inject modal` serves every form the
+finishing` and the outcome arrives as the message's edit. A click or a submission for a login that has ended,
+or any while the key is off (off is off at the button and the form too), is `error: relay-ended: <04's
+text>`; another user's is `not-yours`. `inject modal` serves every form the
 adapter knows, the API-key form included. `/credential add kind:subscription` with the key on answers 04's
 relay form of that reply.
 Observe. `credential show <id> --json`, key `login`: `null`, or `{"state":"starting|waiting-code|finishing",
@@ -149,24 +154,28 @@ dm:<user id> [--json]` for the relay's posts and the button's custom id, where t
 the engine's login runs, then `done` or `failed` (ADR 0021), details `{"id","route":"relay","reason"}` with
 reason one of `no-link`, `no-code`, `exit` (a non-zero exit, or an exit before the code), `status`,
 `record` (the status confirmed the sign-in but recording `usable` failed, the row then carrying `error`,
-the record's own error), `timeout`, `replaced`, `dm-refused`, `relay-off`, `shutdown`, the actor the
-member's user id. `credential list` for `usable`. `status`: a line `relay: login by direct
+the record's own error), `timeout`, `replaced`, `dm-refused` (the direct message could not be sent:
+50007, or any other failure; the stderr warning carries Discord's code), `relay-off`, `shutdown`, the
+actor the member's user id. `credential list` for `usable`. `status`: a line `relay: login by direct
 message` after `discord:` while the key is on, absent while it is off (`--json`:
-`"relay":{"loginByDirectMessage":true|false}` always). Live, the bot's stderr: `discord: inbound command ...
-credential login`, `click ... login <credential id>` and `modal ... login-code`, each with its outcome and
-never a field (`05-debug-interface-discord-live.md`).
-Reproduce. `broodforge scratch run -- bash tests/repro/login-relay.sh` [no-check: written by P51]: the
+`"relay":{"loginByDirectMessage":true|false}` always). Live, the bot's stderr: `warning: discord: the
+sign-in message to <user id>: <Discord's code>: <its message>` for a relay post that failed, the HTTP status
+when Discord gave no code, never a response body. The inbound log's lines for the relay's command, click
+and form (`05-debug-interface-discord-live.md`) come with that log, which is P12d's and not built yet.
+Reproduce. `broodforge scratch run -- bash tests/repro/login-relay.sh`: the
 stand-in as `engine.path`, the key set to true in the scratch root's own `config/instance.json`, `serve
 --discord dry-run` (its stderr carries the two warnings below); the three inject lines above with
-`good-code` (`usable`, the outbox names `relay-link`, `relay-checking`, `relay-done`); again with `bad-code`
-(`relay-failed`, the status unchanged, audit reason `exit`); a login started and the key set to false with
-`config reload` (`reloaded  relay`; the login `failed` `relay-off`, the outbox name `relay-off`), then the
-command again (the host route, no outbox line, no audit row); and a grep of the script's whole output, the
-audit rows and the outbox `--json` for `example.invalid`, `good-code` and `Invalid code`, failing on any
-hit. The time bounds are `go test ./internal/credentials -run TestRelay` on a stepped clock; Discord's
-`50007`, the guild-less interaction, the unmasked link and the dropped `body` are `go test
-./internal/discord -run 'TestLoginRelay|TestLive|TestLogDropsBody'` against the fake `restAPI`. A live bug
-is first the audit row's reason and the inbound line's outcome.
+`good-code` (`usable`, the outbox names `relay-link`, `relay-checking`, `relay-done`); again with the
+distinctive bad code `zz-distinct-bad-code-zz` (`relay-failed`, the status unchanged, audit reason `exit`);
+a login started and the key set to false with `config reload` (`reloaded  relay`; the login `failed`
+`relay-off`, the outbox name `relay-off`), then the command again (the host route, no outbox line, no audit
+row); and a grep of the script's whole output (the outbox `--json` and every audit row among it) and the
+bot's `serve.log` for `example.invalid`, `code_challenge`, both codes and `Invalid code`, failing on any hit.
+The time bounds are `go test ./internal/credentials -run TestRelay` on a stepped clock; Discord's `50007`,
+the guild-less interaction, the unmasked link and the dropped `body` are `go test ./internal/discord -run
+'TestLoginRelay|TestLive|TestLogDropsBody'` against the fake `restAPI`; a reload that cancels a login
+`discord inject` started is `go test ./internal/cli -run TestRelayReloadCancelsInFlight`. A live bug is
+first the audit row's reason and the bot's warning line.
 Isolation. A scratch root's key is the scratch root's; no kept root, template or dev root has it on. A dry
 run sends nothing; the stand-in signs nothing in. Only a live root with a real member shows the real link,
 the real form and what the day's engine prints before its link: the owner's steps in P51.

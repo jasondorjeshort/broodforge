@@ -230,10 +230,11 @@ func textChannel(id snowflake.ID, name, topic string, parent snowflake.ID) dg.Gu
 
 // memCredentials is /credential's store, in memory.
 type memCredentials struct {
-	mu   sync.Mutex
-	recs []CredentialInfo
-	vals map[string]string
-	user map[string]string
+	*scriptRelay // the login relay, a script (login_test.go); nil refuses every start relay-off
+	mu           sync.Mutex
+	recs         []CredentialInfo
+	vals         map[string]string
+	user         map[string]string
 }
 
 func (m *memCredentials) Add(user, kind, label string, value []byte) (CredentialInfo, error) {

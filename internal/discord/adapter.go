@@ -97,6 +97,14 @@ type Credentials interface {
 	List(user string) ([]CredentialInfo, error)
 	// Remove marks one removed, audited with user as the actor.
 	Remove(user, id string) (CredentialInfo, error)
+	// StartLogin, SubmitCode and CancelLogin are the login relay's Start, Submit and Cancel
+	// (credentials.Relay; login.go): StartLogin begins user's relayed login of their own
+	// credential id and returns its nonce, notify receiving each update (possibly before it
+	// returns); SubmitCode hands it the form's code; CancelLogin ends it with a reason (the
+	// adapter's dm-refused) without waiting. A refusal is a *session.Error with the relay's code.
+	StartLogin(user, id string, notify func(LoginUpdate)) (nonce string, err error)
+	SubmitCode(user, id, nonce, code string) error
+	CancelLogin(id, nonce, reason string)
 }
 
 // CredentialInfo is a credential as /credential list shows it: never a value.
@@ -130,6 +138,9 @@ type Adapter struct {
 	// views is each followed session's View, from SessionStarted until its follow returns (the
 	// end or the interruption rendered), for a refused pick's Resync.
 	views map[string]*View
+	// logins is each relayed login whose link is out, by `<credential id>:<nonce>`, until it
+	// ends (login.go).
+	logins map[string]*relayLogin
 }
 
 // Panel is a project channel's panel message (04, The project channel and the panel):
@@ -153,7 +164,7 @@ func New(cfg Config) *Adapter {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &Adapter{cfg: cfg, Outbox: NewOutbox(), ctx: ctx, cancel: cancel, venues: map[string]string{},
 		venueOf: map[string]string{}, ready: map[string]chan struct{}{}, ended: map[string]bool{}, panels: map[string]Panel{},
-		posted: map[string]bool{}, views: map[string]*View{}}
+		posted: map[string]bool{}, views: map[string]*View{}, logins: map[string]*relayLogin{}}
 	// The stored panels, and message ids past theirs: a new message never takes a panel's id.
 	for _, p := range cfg.Panels {
 		a.panels[p.Channel] = p
@@ -612,6 +623,9 @@ func (a *Adapter) Click(ctx context.Context, in Inbound) (Reply, error) {
 
 // click is a button press's handler, the gateway's and inject's.
 func (a *Adapter) click(ctx context.Context, in Inbound) (Reply, error) {
+	if IsLoginButton(in.CustomID) { // the login relay's Enter code (login.go)
+		return a.loginClick(in)
+	}
 	cid, err := ParseCustomID(in.CustomID)
 	if err != nil {
 		// Never the id itself, which the presser shapes: its length and prefix only.

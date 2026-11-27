@@ -65,8 +65,9 @@ type restAPI interface {
 
 // intents are the gateway intents the bot asks for: Guilds (the guild and its channels),
 // GuildMessages (messages in the lobby and the venues) and MessageContent (their text; a
-// privileged intent, switched on in the Developer Portal). DMs are not read: the relay is not
-// built. IntentBits is the same as a number, for the operator entry.
+// privileged intent, switched on in the Developer Portal). Direct messages are not read: the
+// login relay sends one, and its code comes back as a form's submission, an interaction, which
+// needs no intent. IntentBits is the same as a number, for the operator entry.
 const intents = gateway.IntentGuilds | gateway.IntentGuildMessages | gateway.IntentMessageContent
 
 // IntentBits is intents as the integer the Developer Portal and the gateway use.
@@ -162,6 +163,36 @@ type Gateway struct {
 	msgs   map[string]msgRef       // the adapter's message id to Discord's channel and message
 	venues map[string]snowflake.ID // session id to its private channel
 	timers map[string]session.Timer
+
+	// callTimeout bounds one interaction's REST calls, 0 for restTimeout; answerHook sees the
+	// context a deferred answer goes out on. Both are tests' seams, set before Open.
+	callTimeout time.Duration
+	answerHook  func(context.Context)
+}
+
+// timeout is the bound of one REST step: restTimeout, or a test's callTimeout.
+func (g *Gateway) timeout() time.Duration {
+	if g.callTimeout > 0 {
+		return g.callTimeout
+	}
+	return restTimeout
+}
+
+// afterHandler is a fresh context for what an interaction sends once its handler has returned
+// (the deferred answer, a follow-up): the interaction's own context may have run out meanwhile
+// (a start clones a repository; /credential login waits for the relay's link), and Discord's
+// interaction token lasts fifteen minutes. done releases it.
+func (g *Gateway) afterHandler() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(g.ctx, g.timeout())
+}
+
+// sendOpt is the REST option for an answer or a follow-up sent on ctx; answerHook, a test's,
+// sees ctx at that moment.
+func (g *Gateway) sendOpt(ctx context.Context) rest.RequestOpt {
+	if g.answerHook != nil {
+		g.answerHook(ctx)
+	}
+	return rest.WithCtx(ctx)
 }
 
 type msgRef struct{ channel, message snowflake.ID }
@@ -197,8 +228,10 @@ func NewGateway(a *Adapter, c GatewayConfig) (*Gateway, error) {
 		return nil, err
 	}
 	// The Warn level is what keeps the token out of the log: disgo logs the identify payload,
-	// which carries the token, and every payload it receives at Debug.
-	logger := slog.New(slog.NewTextHandler(logWriter(c.Log), &slog.HandlerOptions{Level: slog.LevelWarn}))
+	// which carries the token, and every payload it receives at Debug. dropBody keeps a response
+	// body out of it too: disgo logs a failed call's at Error, and a body may quote the message
+	// it refused (the login relay's link among them).
+	logger := slog.New(dropBody{slog.NewTextHandler(logWriter(c.Log), &slog.HandlerOptions{Level: slog.LevelWarn})})
 	client := rest.NewClient(c.Token, rest.WithLogger(logger))
 	g, err := newGateway(a, c, rest.New(client))
 	if err != nil {
@@ -208,6 +241,38 @@ func NewGateway(a *Adapter, c GatewayConfig) (*Gateway, error) {
 	a.live.Store(g)
 	return g, nil
 }
+
+// bodyAttr is the attribute disgo's REST client logs a request's or a response's body under.
+const bodyAttr = "body"
+
+// dropBody is a slog handler that passes every record on without its `body` attribute, at any
+// level and inside any group, the attributes added by With included.
+type dropBody struct{ h slog.Handler }
+
+func (d dropBody) Enabled(ctx context.Context, l slog.Level) bool { return d.h.Enabled(ctx, l) }
+
+func (d dropBody) Handle(ctx context.Context, r slog.Record) error {
+	out := slog.NewRecord(r.Time, r.Level, r.Message, r.PC)
+	r.Attrs(func(a slog.Attr) bool {
+		if a.Key != bodyAttr {
+			out.AddAttrs(a)
+		}
+		return true
+	})
+	return d.h.Handle(ctx, out)
+}
+
+func (d dropBody) WithAttrs(attrs []slog.Attr) slog.Handler {
+	kept := make([]slog.Attr, 0, len(attrs))
+	for _, a := range attrs {
+		if a.Key != bodyAttr {
+			kept = append(kept, a)
+		}
+	}
+	return dropBody{d.h.WithAttrs(kept)}
+}
+
+func (d dropBody) WithGroup(name string) slog.Handler { return dropBody{d.h.WithGroup(name)} }
 
 func logWriter(w io.Writer) io.Writer {
 	if w == nil {
@@ -826,11 +891,16 @@ func replyText(rep Reply, err error) (string, error) {
 // within three seconds; a start clones a repository), except the API-key form, which must be
 // the first answer.
 func (g *Gateway) onInteraction(i dg.Interaction) {
-	ctx, cancel := context.WithTimeout(g.ctx, restTimeout)
+	ctx, cancel := context.WithTimeout(g.ctx, g.timeout())
 	defer cancel()
 	opt := rest.WithCtx(ctx)
 	in := inbound(i)
 	if gid := i.GuildID(); gid == nil || *gid != g.guild {
+		// A guild-less interaction is admitted only as the login relay's button or form, which
+		// live in a direct message; every other one is answered and dropped (other-guild).
+		if gid == nil && g.relayInteraction(i, in, opt) {
+			return
+		}
 		g.warn("interaction", g.rest.CreateInteractionResponse(i.ID(), i.Token(), dg.InteractionResponse{
 			Type: dg.InteractionResponseTypeCreateMessage, Data: ephemeralBody(otherGuildText)}, opt))
 		return
@@ -847,7 +917,7 @@ func (g *Gateway) onInteraction(i dg.Interaction) {
 		}
 		sl, text, ok := slashOf(data)
 		if !ok {
-			g.answer(i, opt, Reply{}, g.a.refuse(in, "command", CodeBadArgs, "no command "+data.CommandPath()))
+			g.answer(ctx, i, Reply{}, g.a.refuse(in, "command", CodeBadArgs, "no command "+data.CommandPath()))
 			return
 		}
 		in.Text = text
@@ -866,7 +936,9 @@ func (g *Gateway) onInteraction(i dg.Interaction) {
 		}
 		g.ack(i, opt, dg.InteractionResponseTypeDeferredCreateMessage)
 		rep, err := g.a.command(g.ctx, in, sl)
-		g.answer(i, opt, rep, err)
+		after, done := g.afterHandler()
+		defer done()
+		g.answer(after, i, rep, err)
 	} else if t == dg.InteractionTypeComponent {
 		ci, ok := i.(dg.ComponentInteraction)
 		if !ok {
@@ -881,7 +953,9 @@ func (g *Gateway) onInteraction(i dg.Interaction) {
 		text, err := replyText(rep, err)
 		g.warn("click", err)
 		if text != "" {
-			_, err := g.rest.CreateFollowupMessage(g.app, i.Token(), ephemeralBody(text), opt)
+			after, done := g.afterHandler()
+			defer done()
+			_, err := g.rest.CreateFollowupMessage(g.app, i.Token(), ephemeralBody(text), g.sendOpt(after))
 			g.warn("click follow-up", err)
 		}
 	} else if t == dg.InteractionTypeModalSubmit {
@@ -892,7 +966,9 @@ func (g *Gateway) onInteraction(i dg.Interaction) {
 		in.CustomID = mi.Data.CustomID
 		g.ack(i, opt, dg.InteractionResponseTypeDeferredCreateMessage)
 		rep, err := g.a.apiKeySubmitted(in, mi.Data.Text(APIKeyField))
-		g.answer(i, opt, rep, err)
+		after, done := g.afterHandler()
+		defer done()
+		g.answer(after, i, rep, err)
 	}
 }
 
@@ -907,7 +983,8 @@ func (g *Gateway) ack(i dg.Interaction, opt rest.RequestOpt, t dg.InteractionRes
 }
 
 // answer replaces a deferred answer with the handler's text, or deletes it when there is none.
-func (g *Gateway) answer(i dg.Interaction, opt rest.RequestOpt, rep Reply, err error) {
+func (g *Gateway) answer(ctx context.Context, i dg.Interaction, rep Reply, err error) {
+	opt := g.sendOpt(ctx)
 	text, err := replyText(rep, err)
 	g.warn("interaction", err)
 	if text == "" {
@@ -917,6 +994,132 @@ func (g *Gateway) answer(i dg.Interaction, opt rest.RequestOpt, rep Reply, err e
 	content := Mask(text)
 	_, err = g.rest.UpdateInteractionResponse(g.app, i.Token(), dg.MessageUpdate{Content: &content, AllowedMentions: &dg.AllowedMentions{}}, opt)
 	g.warn("interaction", err)
+}
+
+// relayInteraction answers the login relay's button and form, which arrive from a direct message
+// with no guild (05-debug-interface-discord-live.md, The login relay's interactions): the click
+// with the form at once (a form cannot follow a deferred answer), or a refusal; the submission
+// with a deferred update of the message, which the adapter then edits, and a refusal as an
+// ephemeral follow-up. False for any other interaction.
+func (g *Gateway) relayInteraction(i dg.Interaction, in Inbound, opt rest.RequestOpt) bool {
+	switch i.Type() {
+	case dg.InteractionTypeComponent:
+		ci, ok := i.(dg.ComponentInteraction)
+		if !ok || !IsLoginButton(ci.Data.CustomID()) {
+			return false
+		}
+		in.CustomID = ci.Data.CustomID()
+		rep, err := g.a.loginClick(in)
+		if err == nil && rep.Reply == ReplyModal {
+			g.warn("sign-in form", g.rest.CreateInteractionResponse(i.ID(), i.Token(), dg.InteractionResponse{
+				Type: dg.InteractionResponseTypeModal, Data: loginModal(rep.Text)}, opt))
+			return true
+		}
+		text, err := replyText(rep, err)
+		g.warn("sign-in button", err)
+		g.warn("sign-in button", g.rest.CreateInteractionResponse(i.ID(), i.Token(), dg.InteractionResponse{
+			Type: dg.InteractionResponseTypeCreateMessage, Data: ephemeralBody(text)}, opt))
+		return true
+	case dg.InteractionTypeModalSubmit:
+		mi, ok := i.(dg.ModalSubmitInteraction)
+		if !ok || !IsLoginModal(mi.Data.CustomID) {
+			return false
+		}
+		in.CustomID = mi.Data.CustomID
+		g.ack(i, opt, dg.InteractionResponseTypeDeferredUpdateMessage)
+		rep, err := g.a.loginCodeSubmitted(in, mi.Data.Text(LoginCodeField))
+		text, err := replyText(rep, err)
+		g.warn("sign-in form", err)
+		if text != "" {
+			after, done := g.afterHandler()
+			defer done()
+			_, err := g.rest.CreateFollowupMessage(g.app, i.Token(), ephemeralBody(text), g.sendOpt(after))
+			g.warn("sign-in form follow-up", err)
+		}
+		return true
+	case dg.InteractionTypePing, dg.InteractionTypeApplicationCommand, dg.InteractionTypeAutocomplete:
+		// None of these is the relay's: a slash command never comes from a direct message here.
+	}
+	return false
+}
+
+// loginModal is 04's sign-in form: titled `Sign-in code`, one field, `Code`.
+func loginModal(customID string) dg.ModalCreate {
+	input := dg.NewShortTextInput(LoginCodeField).WithRequired(true).WithMaxLength(MaxLoginCode)
+	return dg.NewModalCreate(customID, relayModalTitle, dg.NewLabel(relayFieldLabel, input))
+}
+
+// sendRelay sends one relay post (login.go) straight through REST, past the mask and the
+// coalescer: a create opens the member's direct message channel and posts the text with embeds
+// suppressed, so Discord fetches no preview of the link; an edit replaces the text and the
+// buttons (none removes them), embeds still suppressed. Its error carries Discord's code and
+// message or the HTTP status, never a response body, which may quote the message. After the
+// login's last edit (last) the message is forgotten, so the map holds no ended login's.
+func (g *Gateway) sendRelay(user string, p Post, body string, last bool) error {
+	ctx, cancel := context.WithTimeout(g.ctx, restTimeout)
+	defer cancel()
+	opt := rest.WithCtx(ctx)
+	flags := dg.MessageFlagSuppressEmbeds
+	switch p.Op {
+	case OpCreate:
+		uid, err := snowflake.Parse(user)
+		if err != nil {
+			return &relayRESTError{text: "user " + user + " is not a Discord id"}
+		}
+		dm, err := g.rest.CreateDMChannel(uid, opt)
+		if err != nil {
+			return relayError(err)
+		}
+		m, err := g.rest.CreateMessage(dm.ID(), dg.MessageCreate{Content: body, Flags: flags, Components: buttonRows(p.Buttons),
+			AllowedMentions: &dg.AllowedMentions{}}, opt)
+		if err != nil {
+			return relayError(err)
+		}
+		g.mu.Lock()
+		g.msgs[p.MessageID] = msgRef{dm.ID(), m.ID}
+		g.mu.Unlock()
+		return nil
+	case OpEdit:
+		g.mu.Lock()
+		ref, ok := g.msgs[p.MessageID]
+		g.mu.Unlock()
+		if !ok {
+			return &relayRESTError{text: "edit " + p.MessageID + ": the message was never created"}
+		}
+		rows := buttonRows(p.Buttons)
+		if rows == nil {
+			rows = []dg.LayoutComponent{}
+		}
+		_, err := g.rest.UpdateMessage(ref.channel, ref.message, dg.MessageUpdate{Content: &body, Components: &rows, Flags: &flags,
+			AllowedMentions: &dg.AllowedMentions{}}, opt)
+		if last {
+			g.mu.Lock()
+			delete(g.msgs, p.MessageID)
+			g.mu.Unlock()
+		}
+		return relayError(err)
+	case OpChannel, OpDelete, OpAttach, OpMove, OpLock:
+	}
+	return &relayRESTError{text: "a relay post is a create or an edit, not " + string(p.Op)}
+}
+
+// relayError is a relay call's error without a body: a *rest.Error as its JSON code and message,
+// or its HTTP status when it carries no code; any other error (a timeout) as it is.
+func relayError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var re *rest.Error
+	if errors.As(err, &re) {
+		if re.Code != 0 {
+			return &relayRESTError{code: int(re.Code), text: fmt.Sprintf("%d: %s", re.Code, re.Message)}
+		}
+		if re.Response != nil {
+			return &relayRESTError{text: "HTTP " + re.Response.Status}
+		}
+		return &relayRESTError{text: "a REST error without a code"}
+	}
+	return &relayRESTError{text: oneLine(err.Error())}
 }
 
 // apiKeyModal is 04's form: one field, `Anthropic API key`.

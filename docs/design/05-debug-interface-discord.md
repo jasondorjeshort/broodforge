@@ -23,7 +23,7 @@ writes to the outbox; `broodforge discord render --events <jsonl> [--clock fake]
 create or edit, so the one-per-second coalescer (R-21) is observable without waiting. Inbound
 without Discord: `broodforge discord inject message --channel <id> --user <id> --roles <ids>
 "<text>"` and `discord inject click --custom-id <id> [--value <v>] --user <id> --roles <ids>` (any custom id
-of 03: an answer, `stop`, `end`, `start`, or a header menu's with its pick as `--value`), `discord inject command` for a slash command, and from P51 `discord inject modal` for a form's submission, its field read from stdin (`05-debug-interface-credentials.md`, The login relay),
+of 03: an answer, `stop`, `end`, `start`, or a header menu's with its pick as `--value`), `discord inject command` for a slash command, and `discord inject modal --custom-id <id> --user <id>` for a form's submission (the API-key form or the login relay's), its one field read from stdin with one trailing newline dropped (P51; `05-debug-interface-credentials.md`, The login relay),
 run the adapter's own handlers (command parsing, the
 key-paste scan, role check, custom-id parsing) with the roles given in place of a guild lookup;
 all are refused on a live instance.
@@ -53,9 +53,9 @@ Drive. `broodforge discord render --events <jsonl> [--clock fake|real] [--expect
 one due post to the next, `real` (the default) waits on the wall clock. It prints each post as
 `session outbox` does, then `<token>  <requests>  <most creates and edits of one session in a
 second>  <most posts of the bot in a second>`; the token is `edits<=1/s`, else `edits>1/s` or
-`requests>50/s`. `discord inject message|click|command` (above; `command --channel <id> --user
+`requests>50/s`. `discord inject message|click|command|modal` (above; `command --channel <id> --user
 <id> --roles <ids> "/<command> ..."` stands in for a slash-command interaction) is a socket
-client. Every kind runs the key-paste scan first (once Unicode format characters and nonspacing marks are removed, `sk-ant-` with eight or more key
+client. Every kind but `modal` runs the key-paste scan first (a form is where 04 sends a key, and the sign-in form's one field is a code; once Unicode format characters and nonspacing marks are removed, `sk-ant-` with eight or more key
 characters after it anywhere, or with any after no letter or digit: `error: key-pasted: <04's refusal>`, exit 1, an `action-refused` event,
 reason `key-pasted`, with no key text). A `message` is always text, even one starting with `/`:
 in a venue (in a dry run its channel id is the session id, `--channel s0001`) it is submitted,
@@ -65,7 +65,7 @@ start|stop|end|mode asks-first|acts-freely|auto|invite user:<@id>`, `/credential
 label:<text>|list|remove id:<id>|default id:<id>|login id:<id>`, the caller's own credentials only
 (`not-yours`), `login` answering the host route while `relay.loginByDirectMessage` is off, the default, and from P51 starting the relay while it is on (`05-debug-interface-credentials.md`); `/usage` is
 `not-built`). `/credential add kind:api-key` prints `modal  bfm:api-key:<label>`, the form's
-custom id, since the key comes back only through the live modal. A member's first `/credential add` sets their default
+custom id; the key comes back through the form, `discord inject modal` in a dry run. A member's first `/credential add` sets their default
 (`register show` shows it). Any inject takes `--owner <user id>`, the owner a dry run cannot read from Discord (live reads
 the application's owner and ignores it): `--owner` equal to `--user` gets `kind:subscription`'s owner form, with `serve`'s host command. It prints `ephemeral  <text>` or `none  <what happened>`; a refusal is `error:
 <code>: <04's text>`, and the adapter's own (`bad-args`, `not-a-venue`, `not-built`,

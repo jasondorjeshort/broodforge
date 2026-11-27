@@ -229,3 +229,12 @@ Windows (ADR 0022's trigger).
   `schtasks.exe` call each, the first only after it has checked that the definition names the account that
   wrote it and a program under that account's own profile; the codes gain `refused-boot` and
   `mismatch-boot`, and `needs-elevation` is reused.
+- 2026-11-27: the login relay has landed (P51 of `../08-implementation-plan-credential-login.md`; ADR 0020,
+  Amendments, 2026-11-27; ADR 0022, Amendments from the login relay's build). Consequences' supersede trigger
+  "the relay landing" has fired and supersedes nothing: the relay ships off, `relay.loginByDirectMessage` is
+  set by hand on the host it runs on and never by `setup`, its guided run, a template or `config.Import`, so
+  `setup login` and the host sign-in (`credential login <id>`, P50) stay the default route. Decision 8's
+  "The login relay: until it exists, `setup login` and the browser step stay" reads: the relay exists and is
+  off unless switched on by hand; `setup login` and the host sign-in stay whatever it says. Setup asks
+  nothing about the key and writes it `false`; its comment in the instance template names Anthropic's terms
+  page and the note `../05-debug-interface-credentials.md`, The relay key and Claude's terms.

@@ -59,6 +59,9 @@ func (a *Adapter) credential(in Inbound, sl Slash) (Reply, error) {
 			if err != nil {
 				return Reply{}, a.credentialRefusal(in, err)
 			}
+			if a.relayOn() { // 04: with the relay on, the owner and a member alike
+				return a.added(in, info.ID, subscriptionRelayText(info.ID))
+			}
 			return a.added(in, info.ID, subscriptionReadyText(info.ID, a.isOwner(in), a.hostCommand()))
 		case kindAPIKey:
 			return Reply{Reply: ReplyModal, Text: APIKeyModalPrefix + label}, nil
@@ -92,9 +95,8 @@ func (a *Adapter) credential(in Inbound, sl Slash) (Reply, error) {
 			return Reply{}, a.refuse(in, "command", CodeBadArgs, id+" is an API key; only a subscription logs in") // not 04
 		}
 		host := loginOnHostText(id, a.isOwner(in), a.hostCommand())
-		if a.cfg.Config != nil && a.cfg.Config().Instance.Relay.LoginByDirectMessage {
-			// ADR 0022's relay (Discord 50007 and all) is not built: the host route stands in.
-			return Reply{}, a.refuse(in, "command", CodeNotBuilt, "The direct-message login relay is not built yet. "+host) // not 04
+		if a.relayOn() { // the key is read as the command starts a login (login.go)
+			return a.loginCommand(in, id, host)
 		}
 		return ephemeral(host), nil
 	}

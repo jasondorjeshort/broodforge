@@ -99,10 +99,104 @@ func TestConfigImportRelayWarning(t *testing.T) {
 	}
 }
 
+// TestRelayReloadCancelsInFlight: with the key on and the login stand-in as engine.path, a login
+// started by `discord inject command "/credential login id:<id>"` is waiting for its code; a reload
+// that sets the key false prints `reloaded  relay` and ends it: the rows attempted then failed
+// relay-off, the direct message's last post relay-off, the credential still needs-login, no login
+// in flight. The same command then answers the host route and starts nothing. Neither the link nor
+// a code is in any output, the audit rows or the outbox.
+func TestRelayReloadCancelsInFlight(t *testing.T) {
+	_, env := scratchEnv(t)
+	root, _ := scratchNew(t, env)
+	run := func(args ...string) clitest.Result {
+		return clitest.Run(t, env, append([]string{"--root", root}, args...)...)
+	}
+	d, _, err := config.ReadDoc(config.InstancePath(root))
+	if err != nil || d == nil {
+		t.Fatalf("read the instance file: %v", err)
+	}
+	if err := d.Set("", config.RawValue(loginStandin(t)), "engine", "path"); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.WriteDoc(config.InstancePath(root), d); err != nil {
+		t.Fatal(err)
+	}
+	setRelayKey(t, root, true)
+	_, exit := startServe(t, env, root)
+	var outs []string
+	keep := func(r clitest.Result) clitest.Result { outs = append(outs, r.Stdout, r.Stderr); return r }
+	if r := keep(run("status", "--wait", "10", "--expect", "ok")); r.Code != 0 {
+		t.Fatalf("status: %d %q", r.Code, r.Stderr)
+	}
+	if r := keep(run("register", "1001", "--name", "Ada Example", "--email", "ada@example.com")); r.Code != 0 {
+		t.Fatalf("register: %d %q", r.Code, r.Stderr)
+	}
+	r := keep(run("credential", "add", "--kind", "subscription", "--user", "1001", "--label", "s"))
+	id := strings.TrimSpace(r.Stdout)
+	if r.Code != 0 || !strings.HasPrefix(id, "cred-") {
+		t.Fatalf("credential add: %d %q %q", r.Code, r.Stdout, r.Stderr)
+	}
+	inject := []string{"discord", "inject", "command", "--channel", "100", "--user", "1001", "--roles", "10", "/credential login id:" + id}
+	want(t, keep(run(inject...)), 0, "ephemeral  Check your direct messages from Broodforge.\n", "")
+	if r := keep(run("credential", "show", id, "--json")); !strings.Contains(r.Stdout, `"login":{"state":"waiting-code","user":"1001"`) {
+		t.Errorf("the login in flight: %q", r.Stdout)
+	}
+
+	setRelayKey(t, root, false)
+	want(t, keep(run("config", "reload")), 0, "reloaded  relay\n", "")
+	r = keep(run("--json", "audit", "--kind", "credential-login"))
+	var rows []string
+	for _, l := range strings.Split(strings.TrimSpace(r.Stdout), "\n") {
+		var e struct {
+			Phase   *string
+			Actor   string
+			Details map[string]string
+		}
+		if err := json.Unmarshal([]byte(l), &e); err != nil {
+			t.Fatalf("audit line %q: %v", l, err)
+		}
+		phase := ""
+		if e.Phase != nil {
+			phase = *e.Phase
+		}
+		rows = append(rows, strings.TrimSpace(phase+" "+e.Actor+" "+e.Details["route"]+" "+e.Details["reason"]))
+	}
+	if strings.Join(rows, "; ") != "attempted 1001 relay; failed 1001 relay relay-off" {
+		t.Errorf("credential-login rows: %q", rows)
+	}
+	r = keep(run("session", "outbox", "-", "--channel", "dm:1001"))
+	if lines := strings.Split(strings.TrimSpace(r.Stdout), "\n"); len(lines) != 2 ||
+		!strings.HasSuffix(lines[0], "  relay-link") || !strings.Contains(lines[0], "  create  ") ||
+		!strings.HasSuffix(lines[1], "  relay-off") || !strings.Contains(lines[1], "  edit  ") {
+		t.Errorf("the direct message's posts:\n%s", r.Stdout)
+	}
+	keep(run("--json", "session", "outbox", "-", "--channel", "dm:1001"))
+	if r := keep(run("credential", "show", id, "--json")); !strings.Contains(r.Stdout, `"status":"needs-login"`) || !strings.Contains(r.Stdout, `"login":null`) {
+		t.Errorf("after relay-off: %q", r.Stdout)
+	}
+	// Off: the host route (a member's form: no --owner here), nothing started.
+	if r := keep(run(inject...)); r.Code != 0 || r.Stdout != "ephemeral  The owner signs "+id+" in on the host and sends you a link; reply with the code.\n" {
+		t.Errorf("the command with the key off: %d %q %q", r.Code, r.Stdout, r.Stderr)
+	}
+	if r := keep(run("--json", "audit", "--kind", "credential-login")); strings.Count(strings.TrimSpace(r.Stdout), "\n") != 1 {
+		t.Errorf("the key off wrote a credential-login row:\n%s", r.Stdout)
+	}
+	keep(run("--json", "audit"))
+	want(t, run("stop"), 0, "stopped  0\n", "")
+	<-exit
+	for _, o := range outs {
+		for _, bad := range []string{"example.invalid", "code_challenge", "good-code", "Invalid code"} {
+			if strings.Contains(o, bad) {
+				t.Errorf("an output holds %q", bad)
+			}
+		}
+	}
+}
+
 // TestRelayReload: a reload that turns the key on prints `reloaded  relay` and the warnings and
 // writes configuration-changed with changed relay, and status gains the line; one that turns it
 // off prints `reloaded  relay` alone and the line is gone. (The login in flight that the second
-// cancels, relay-off, is driven from Discord: the pass's second half adds it here.)
+// cancels, relay-off, is TestRelayReloadCancelsInFlight's.)
 func TestRelayReload(t *testing.T) {
 	_, env := scratchEnv(t)
 	root, _ := scratchNew(t, env)

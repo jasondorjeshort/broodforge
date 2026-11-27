@@ -94,8 +94,10 @@ func TestNoDefaultListFails(t *testing.T) {
 }
 
 // storeCredentials is /credential's store over the real store's credential table, so the
-// session service's SetDefault and Start see what /credential add wrote.
+// session service's SetDefault and Start see what /credential add wrote. The login relay is a
+// script (login_test.go); nil refuses every start relay-off.
 type storeCredentials struct {
+	*scriptRelay
 	mu sync.Mutex
 	st *store.Store
 	n  int
@@ -294,10 +296,10 @@ func TestCredentialText(t *testing.T) {
 	relayOn := &config.Config{Instance: config.Instance{InstanceName: "test", Relay: config.Relay{LoginByDirectMessage: true},
 		Discord: config.Discord{Mode: config.DiscordDryRun}}}
 	h.a.cfg.Config = func() *config.Config { return relayOn }
-	_, err = h.command("1001", "/credential login id:cred-1")
-	var se *session.Error
-	if !errors.As(err, &se) || se.Code != CodeNotBuilt || se.Message != "The direct-message login relay is not built yet. "+loginOnHostText("cred-1", true, testHost) {
-		t.Errorf("relay on: %v", err)
+	// The key on and no relay running (it answers relay-off): the host route (P51).
+	got, err = h.command("1001", "/credential login id:cred-1")
+	if want := loginOnHostText("cred-1", true, testHost); err != nil || got != want {
+		t.Errorf("relay on, none running: %q %v", got, err)
 	}
 }
 
