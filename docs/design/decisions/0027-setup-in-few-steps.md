@@ -202,3 +202,30 @@ Windows (ADR 0022's trigger).
   nothing (ssh in batch mode with strict host key checking), and setup checks the push with a dry run. Not taken from the second design:
   a separate `setup discord` command, a scratch-shaped live root, an ids file, a review screen before one
   write (setup writes per step, and `setup <step>` replaces a key), the mode question.
+- 2026-11-27: the boot start of a same-account root (the owner's answers of 2026-11-27 to the idea of
+  2026-11-26, the guided setup offers to start the bot at boot: his own account now, the prompt raised by setup
+  with the printed line as the fallback, systemd with cron as the fallback; and, to the design the same day,
+  the question's default is no, it is asked again in each run, the loop lifts the engine pin once, the
+  question comes before the start; the surface is the companion `0027-setup-boot.md`, the texts
+  `../04-ux-setup-start-and-sign-in.md` Step 11, the pass P49, `../08-implementation-plan-setup-boot.md`).
+  Option C stands, and `setup host` with the `broodforge` account (P23, P26) stays the route that closes ADR
+  0022's Windows gap; nothing here waits for it or for the W6 spike. (a) The Decision's "Simple mode
+  (`spawn.backend: same-account`) stays the development and scratch backend only" and the amendment of
+  2026-10-30's "no `setup host`, no service" are read with the amendment of 2026-11-25, whose guided run
+  already makes a live same-account root: such a root may now be kept up by a boot start under the owner's
+  own account, which `setup boot` installs when he says yes. What he answered is the account, his own, now.
+  ADR 0022's Windows gap applies to that bot as to any same-account root; he accepted it on 2026-10-30 for
+  development on the dry-run instance only, and on 2026-11-27 for a live bot the computer starts by itself,
+  under his own account, until P23's separate account closes it ("Yeah, I suppose so"). P49's first owner
+  step does not wait. (b) Amendment 2026-11-25
+  (e)'s `start` with no question gains one before it, the step `boot` (`--boot yes|no`, default no), and "the
+  installed task or unit" includes this one, so after a yes the bot is started through it. (c) Decision 5's
+  host commands gain `setup boot [--status|--remove|--print|--register]`, a sibling of `setup service` for
+  this backend, and `serve` gains `--restart`, `scripts/dev-task.ps1`'s loop in the binary: it restarts a
+  failed bot, leaves a bot or a setup that answers alone, and once per run lifts a changed `engine.version` by
+  `setup engine --yes`, which the companion's version rule ("lifted by `setup engine`") left to a person. (d)
+  The task runs a copy of the binary and its `share/` kept outside any checkout. (e) Consequences' "elevated
+  code on both hosts that no test runs" gains `setup boot --register` and an elevated `--remove`, one
+  `schtasks.exe` call each, the first only after it has checked that the definition names the account that
+  wrote it and a program under that account's own profile; the codes gain `refused-boot` and
+  `mismatch-boot`, and `needs-elevation` is reused.

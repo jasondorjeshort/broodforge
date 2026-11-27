@@ -4,7 +4,8 @@ This file continues `08-implementation-plan.md` under the same conventions (the 
 the standing rules, `[no-check: ...]`) and `08-implementation-plan-setup.md`'s standing rules for
 `internal/setup/`. It holds P41 to P48: four technical passes that fix what
 `../findings/2026-11-25-a-second-setup-built-on-a-stale-checkout.md` found in this line's code, then four
-that add the guided run, the engine search, the start and the same-account sign-in. Each pass reads the
+that add the guided run, the engine search, the start and the same-account sign-in; P49, the boot start that
+follows P47, is `08-implementation-plan-setup-boot.md`. Each pass reads the
 finding (Result), ADR 0027's amendment of 2026-11-25 and `decisions/0027-setup-guided.md` (the companion
 below) before its Implements line. P23, P25 and P26 of the setup plan are unchanged and still unbuilt; P48
 registers `setup login` first and P25 adds its service-account form to it.
@@ -225,9 +226,12 @@ error)`, `Detached{Pid, Exited, InStartersJob}`); `internal/setup/start.go` [no-
 `Env.ServiceStart` or the detached `serve` through `Env.Start`, both nil being `skip  start  no starter`;
 the wait on the injectable clock with its two bounds, 60 s to a first answer and 180 s overall while
 `starting` answers and the child lives; the records, `refused-start` and `timeout-start`);
-`internal/setup/host_windows.go` (the task read by `schtasks.exe /Query /TN <name> /XML`, its UTF-16
-output decoded, the root parsed from the action's `-Root "<path>"` or `--root <path>` and compared as
-cleaned paths with letter case ignored; a task that cannot be read is none; started by `/Run`) and
+`internal/setup/host_windows.go` (the task read by `schtasks.exe /Query /TN <name> /XML`, its output
+decoded and its declared encoding ignored as the companion gives it, the root parsed and compared as it
+says; a task that cannot be read is none; started by `/Run`) and `host_windows_test.go` [no-check: written by
+this pass] (windows build tag; `TestTaskXMLFromPipe`: the text as a pipe gives it, single-byte with no byte
+order mark, `encoding="UTF-16"` declared and CR CR LF line ends, and the same text as UTF-16LE with a byte
+order mark; both must yield `UserId`, `LogonType`, `Command` and `Arguments`) and
 `host_linux.go` (no service until P26); `internal/setup/setup.go` (`start` before `next`; `setup start`
 exempt from the bind: it probes, a bot answering is `skip  start  serving`, a setup `setup-running`; the
 `--check` rule; a root whose `discord.mode` is not `live` is `skip  start  dry-run`); `internal/setup/steps.go` (`next` prints the running text when `start` printed `ok`);
@@ -243,7 +247,7 @@ stand-in); `05-debug-interface-setup.md`
 (Drive and Observe: `start`, `data/serve.out.log`); `05-debug-interface-dev-instance.md` (a `setup` on
 `dev-live` starts its task). Proof: `go test ./internal/spawn -run TestStartDetached` (the child outlives a
 parent that returns, its exit arrives on the channel, on Windows its own child opens no console window);
-`go test ./internal/setup -run TestStart`, one case per row of the companion's table, plus a child that
+`go test ./internal/setup -run 'TestStart|TestTaskXMLFromPipe'`, one case per row of the companion's table, plus a child that
 exits (`refused-start` with the log's line), one that never answers (`timeout-start` at 60 s), a
 stand-in that answers `starting` for 65 s and then `ok` (`ok  start`), one that answers `starting`
 past 180 s (`timeout-start`), and `TestStartAloneWithABot`: `setup start` on a root whose bot answers

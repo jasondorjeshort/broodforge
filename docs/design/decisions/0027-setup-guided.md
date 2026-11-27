@@ -129,10 +129,17 @@ bind's `running` refusal; another setup answering is `setup-running`; nothing an
 
 A service is installed when `Env.ServiceInstalled` says so, which P47 gives a body: on Windows a scheduled
 task named `Broodforge-<instanceName>` (`scripts/dev-task.ps1`'s) or `Broodforge` (P23's) whose action names
-this root; on Linux `false` until P26. The task is read with `schtasks.exe /Query /TN <name> /XML`, whose
-output is UTF-16 with a byte order mark and is decoded as such; the root is parsed from the action's
-arguments, `-Root "<path>"` as `dev-task.ps1`'s `Get-TaskTarget` reads it or `--root <path>` in P23's
-form, and compared with this root as cleaned paths, letter case ignored. A task this account cannot see
+this root; on Linux `false` until P26 (`0027-setup-boot.md`, What `start` sees, extends both hosts). The task
+is read with `schtasks.exe /Query /TN <name> /XML`. Seen on the PC, 2026-11-27: through a pipe the output is
+single-byte text with no byte order mark and CR CR LF line ends that still declares `encoding="UTF-16"`. So
+the bytes are decoded as UTF-16 only when they open with a byte order mark and taken as they stand
+otherwise, and the declared encoding is ignored either way, by a `CharsetReader` that passes the bytes
+through or by dropping the declaration once decoded: `encoding/xml` refuses a declared UTF-16 it has no
+reader for, and since a task that cannot be read is none, that refusal would make every task read as none.
+Not verified: a root holding a letter outside ASCII, which the pipe gives in the console's OEM code page (437
+on the PC), so such a root may not compare equal. The root is parsed from the action's arguments, `-Root
+"<path>"` as `dev-task.ps1`'s `Get-TaskTarget` reads it or `--root <path>`, quoted or bare, in P23's and
+`setup boot`'s form, and compared with this root as cleaned paths, letter case ignored. A task this account cannot see
 reads as none (seen for the `dev-live` task from an agent's account): the detached start is then used and
 the task takes over at the next restart of the computer. It is started with `schtasks.exe /Run /TN <name>`, never a detached
 bot in its place: the task is what restarts the bot after a failure or a restart of the computer, and its

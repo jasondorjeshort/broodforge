@@ -3,7 +3,8 @@
 Date: 2026-11-25. The second half of `04-ux-setup.md`, split by topic at the size threshold: that file holds
 the conventions, the status marks and steps 1 to 7 (the host side and the server); this one holds steps 8 to
 12 and the record of what the owner decided and what waits for his review. The surface is
-`decisions/0027-setup-guided.md`; the passes are P45 to P48 (`08-implementation-plan-setup-guided.md`).
+`decisions/0027-setup-guided.md` and, for the boot start, `decisions/0027-setup-boot.md`; the passes are P45
+to P48 (`08-implementation-plan-setup-guided.md`) and P49 (`08-implementation-plan-setup-boot.md`).
 
 ## Step 8. The role (`role`)
 
@@ -61,10 +62,71 @@ The lines `config check`, `spawn preflight`, `discord check` and the push check 
 All passing, `S8.ok` (approved 2026-11-25): `Everything checks out.` A failing line ends the run
 `check-failed` as today; the second design's "press Enter to check again" is not offered.
 
-## Step 11. Start the bot (`start`)
+## Step 11. Start the bot (`boot`, `start`)
 
-No question (the owner, 2026-11-25: the bot is always started in the background at the end; `--start no` is
-for scripts). `S9.live` (pending), after the `ok  start` record, when setup started the bot itself:
+One question first, on a same-account root that is live and has no boot start yet (`boot`, P49); the step's
+title is printed once, above it. The owner, 2026-11-27: it comes before the start, its default is no, and
+it is asked again in each later guided run while none is registered, the one question a finished root still
+asks, since nothing records a no. `S11.ask` (approved 2026-11-27):
+
+```
+The bot can also start by itself whenever this computer starts, before
+anyone logs in, and start again if it stops with an error.
+
+Start the bot when this computer starts? [y/N]:
+```
+
+`S11.on` (approved 2026-11-27), after the `ok  boot` record. `<what>` is `the task Broodforge-<instance> in Task Scheduler`, `the
+systemd unit broodforge-<instance>.service` or `an @reboot line in your crontab`:
+
+```
+The bot will start with this computer, as <what>. It runs its own copy of
+the program, kept in <install>.
+
+  How it is doing:  <binary> --root <root> setup boot --status
+  Turn this off:    <binary> --root <root> setup boot --remove
+
+After you update Broodforge, run  <binary> --root <root> setup boot  again,
+then stop the bot and start it.
+```
+
+`S11.refused` (approved 2026-11-27), on Windows when the prompt was refused, could not be shown or did not register
+the task; the run goes on and starts the bot as below:
+
+```
+Not set up: adding the task needs an administrator, and Windows did not
+give the permission. To do it later, open a terminal with "Run as
+administrator" and run:
+
+  <binary> --root <root> setup boot --register
+```
+
+`S11.linger` (approved 2026-11-27), on Linux with systemd when the unit is in place and linger stayed off:
+
+```
+For now the bot will start when <user> logs in, not when this computer
+starts. To have it start with the computer, an administrator runs once:
+
+  sudo loginctl enable-linger <user>
+```
+
+| Id | Status | When | Text |
+|---|---|---|---|
+| `S11.uac` | approved 2026-11-27 | Windows, after a yes, before the prompt the setup raises | `Windows now asks for an administrator's permission to let broodforge.exe make changes to this computer, or for an administrator's password if your account is not one: adding a task that runs at startup needs it. Click "Yes".` |
+| `S11.space` | approved 2026-11-27 | after `S11.refused`'s line, when the program's path holds a space | `In PowerShell, type & and a space before that line.` |
+| `S11.sudo` | approved 2026-11-27 | Linux, after a yes, before sudo asks in its own words | `Starting before anyone logs in needs an administrator once. sudo may ask for your password now.` |
+| `S11.refreshed` | approved 2026-11-27 | a later run from a newer program, the boot start registered already; no question | `The copy the bot starts from, in <install>, was updated to this version.` |
+| `S11.nouser` | approved 2026-11-27 | Linux: systemd does not answer for the account in this terminal | `systemd does not answer for <user> in this terminal (a su or sudo shell has no session of its own). Log in as <user> and run:  <binary> --root <root> setup boot` |
+| `S11.none` | approved 2026-11-27 | Linux: neither systemd nor cron | `This computer has neither systemd nor cron, so the setup cannot make the bot start with it.` |
+| `S11.other` | approved 2026-11-27 | the name already starts another root | `<name> already starts the bot of another root, <that root>. Remove it there first:  <binary> --root <that root> setup boot --remove` |
+| `S11.failed` | approved 2026-11-27 | a yes that could not be carried out for any other reason, after its `skip  boot` record | `The bot could not be set up to start with this computer: <one line>. To try again later, run  <binary> --root <root> setup boot` |
+| `S11.notrunning` | approved 2026-11-27 | `setup boot` run alone, after `S11.on`, when no bot answers | `It is not running yet. Start it now:  <binary> --root <root> setup start` |
+| `S11.handover` | approved 2026-11-27 | `setup boot` run alone, after `S11.on`, when a bot answers | `The bot that is running now keeps running as it is. From the next restart of this computer, <what> starts it. To hand it over now, run  <binary> --root <root> stop  and then  <binary> --root <root> setup start` |
+| `S11.removed` | approved 2026-11-27 | `setup boot --remove` | `The bot no longer starts with this computer. A bot that is running now keeps running until you stop it:  <binary> --root <root> stop` |
+
+The start itself has no question (the owner, 2026-11-25: the bot is always started in the background at the
+end; `--start no` is for scripts); after a yes above it is started through the boot start and `S9.task`
+follows. `S9.live` (pending), after the `ok  start` record, when setup started the bot itself:
 
 ```
 The bot is live: "<bot name>" shows online in <server name>.
@@ -217,6 +279,12 @@ panel command printed and none posted, the notice channel required
 4. The repository question's default is a practice repository.
 5. The bot is always started in the background at the end.
 6. The relay hold of ADR 0020 is lifted for the host, as he decided that day for the second design.
+
+2026-11-27, for the boot start: under his own account now, the `broodforge` account the later route; the
+setup raises the administrator prompt itself and prints the line when it is refused or cannot be shown;
+systemd on Linux, cron where there is none; the question's default is no, it is asked again in each run and
+comes before the start; a boot-started bot lifts the engine pin by itself once after an update. He accepted
+ADR 0022's Windows gap for it and approved every `S11` text's wording on 2026-11-27.
 
 Waiting for his review (every text marked `pending` in the two files): rewritten in substance: `S0.intro`,
 `S1.ask` and its two prompts, `S1.temp`, `S1.repo`, `S1.repo-secret`, `S1.repo-ok` and its second lines,

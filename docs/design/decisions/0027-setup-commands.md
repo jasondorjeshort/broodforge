@@ -280,3 +280,7 @@ application per instance). State and secrets stay 0021's backup and restore.
   `same-account` root. New flags there: `--guided`, `--start`, `--engine-path`, `--project-channel`, `--notice-channel`,
   `--category`, `--ended-category`, `--role-id`. New codes there: `refused-root`, `refused-start`,
   `timeout-start`, `needs-input-login`, and the control code `starting`.
+- 2026-11-27: extended by `0027-setup-boot.md` (ADR 0027, Amendments, 2026-11-27): the step `boot` between
+  `check` and `start`, the two-word `setup boot`, `serve --restart`. New flags there: `--boot` on `setup`;
+  `--status`, `--remove`, `--print`, `--register`, `--by`, `--elevate` on `setup boot`; `--restart`,
+  `--restart-delay` on `serve`. New codes there: `refused-boot`, `mismatch-boot`; `needs-elevation` is reused.
