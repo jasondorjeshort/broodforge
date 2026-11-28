@@ -14,8 +14,7 @@ Updated: 2026-11-27 by main session (weekly meter reset to 12%; account jdorje)
 
 1. `runner`: check the live root answers and both old roots do not, then `rm -rf server-root try.key './~'`
    (always `'./~'`, never a bare `~`).
-2. P50, the /register fix and P51 pushed 2026-11-28. The owner reviews the pending P45,
-   P50 and P51 texts (04-ux.md Credentials, the `not 04` relay texts, the instance.json comment).
+2. P50, the /register fix and P51 pushed 2026-11-28; the owner approved their texts and P45's 2026-11-28.
 3. P46, P47, P48, then P49 (the boot start, `docs/design/08-implementation-plan-setup-boot.md`, planned and
    reviewed 2026-11-27). Triage (an ADR prediction due 2026-11-30). From 2026-11-07: the ADR 0029
    spike findings; P40 gaps; carry-back Sends (and the origin-check one); `auto` under the scrub; the renderer.

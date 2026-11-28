@@ -187,7 +187,7 @@ func LoadDir(dir string, exists CredentialExists) (*Config, error) {
 }
 
 // The relay key's warnings (05-debug-interface-credentials.md, The relay key and Claude's terms;
-// wording pending the owner's review, 2026-11-27): the terms while the key is on, and the
+// wording approved 2026-11-28): the terms while the key is on, and the
 // same-account gap for members' credentials on that backend (ADR 0022, Amendments from the login
 // relay's build, Costs). config check, config reload and serve print every load warning.
 const (

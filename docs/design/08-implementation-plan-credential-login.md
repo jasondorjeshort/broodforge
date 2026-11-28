@@ -10,9 +10,8 @@ its section The relay key and Claude's terms is the note the owner asked for whe
 
 The owner's answers of 2026-11-27 are in: every member may relay for their own credential; the key is never
 imported; he accepts the same-account gap for members' credentials, with a warning; the masked last line of
-the engine's output stays in the failure message. What still waits on him is wording alone: every text 04
-and the credentials doc mark `pending the owner's review, 2026-11-27` ships as written there and is his to
-change afterwards.
+the engine's output stays in the failure message. The wording, every text 04
+and the credentials doc marked `pending the owner's review, 2026-11-27`, the owner approved on 2026-11-28.
 
 Standing rules for both. The link, the code, the engine's output and the output of `auth status` (it names
 the account) are written to no log, no audit row, no outbox body, no trace line and no test output a pass

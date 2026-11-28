@@ -9,9 +9,9 @@ Status of each text, marked where it stands. `approved 2026-11-25`: the owner ap
 second setup design (`../findings/2026-11-25-a-second-setup-built-on-a-stale-checkout.md`) and it is printed as
 he approved it. `approved 2026-11-26`: written for this command's steps, or new, and approved by the owner that
 day with every text then pending. `approved 2026-11-27`: rewritten from his notes after his first guided run,
-or new then, and approved that day. `pending`: new since, waiting for his review; the code prints it meanwhile. A
-prompt line the owner approved earlier for `setup` (the key's pause, the role and channels questions, the token
-for pushes, the closing lines) is `decisions/0027-setup-commands.md`'s (The owner's texts), named, not repeated.
+or new then, and approved that day. `approved 2026-11-28`: the texts then pending, approved as printed. `pending`:
+new since, waiting for his review; the code prints it meanwhile. A prompt line the owner approved earlier for
+`setup` (the key's pause, the role and channels questions, the token for pushes, the closing lines) is `decisions/0027-setup-commands.md`'s (The owner's texts), named, not repeated.
 
 Conventions. A fenced block is printed exactly as written, wrapped by hand to 78 columns; a text given in a
 table or a sentence is one paragraph, wrapped the same way when printed; `<...>` is a value filled in. Each
@@ -67,7 +67,7 @@ Press Enter to take what is shown.
 | `S1.temp` | approved 2026-11-26 | the folder is inside the temp directory; asks again | `<folder> is inside the temporary folder <temp>, which a cleanup may empty. Name another folder.` |
 | `S1.root` | approved 2026-11-26 | the root is made | `Root: <root>` then `What the setup does is logged in <root>/data/setup.log (never a token or the key).` |
 | `S1.gittree` | approved 2026-11-27 | the folder, or its key file, is inside a git working tree (a `.git` in it or above), where a commit could carry the key; the record is `fix  root  <root> is inside the git working tree <top>`, or `the key file <path> is ...`; guided, asks again | `<folder> is inside the git working tree <top>, where a commit could carry the key or the stored tokens. Name a folder outside it.`; for the key file, `The key file <path> would be inside the git working tree <top>, where a commit could carry it. Name another folder for the root, or set credentials.keyFile outside it.` |
-| `S1.tilde`, `S1.home` | pending | the folder still starts with `~` once a leading `~`, `~/` or `~\` is read as the home folder (`~user/x`, or no home known), or is the home folder itself; records `fix  root  <folder> starts with a ~ that names no home folder; name the folder in full` and `fix  root  <folder> is the home folder itself; name a folder inside it`; guided, asks again | `<folder> starts with a ~ that the setup cannot read as your home folder: only ~, ~/ or ~\ at the start is. Name the folder in full.`; `<folder> is your home folder itself; the root needs a folder of its own, for example <folder>/broodforge. Name another folder.` |
+| `S1.tilde`, `S1.home` | approved 2026-11-28 | the folder still starts with `~` once a leading `~`, `~/` or `~\` is read as the home folder (`~user/x`, or no home known), or is the home folder itself; records `fix  root  <folder> starts with a ~ that names no home folder; name the folder in full` and `fix  root  <folder> is the home folder itself; name a folder inside it`; guided, asks again | `<folder> starts with a ~ that the setup cannot read as your home folder: only ~, ~/ or ~\ at the start is. Name the folder in full.`; `<folder> is your home folder itself; the root needs a folder of its own, for example <folder>/broodforge. Name another folder.` |
 
 ## Step 2. The repository (`config`)
 

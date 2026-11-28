@@ -12,7 +12,7 @@ After a yes at step 6, setup makes the role and the records say so; the approved
 Manage Roles among them) are unchanged. After a no, one pick: head `Roles of <server name>:`, prompt `Role:`
 (approved 2026-11-25); `@everyone` and roles that belong to a bot or an integration are not listed. Asked here
 because step 6 did not ask it, the role question drops its sentence on the invite link: `Let setup create the
-role "<name>"? [Y/n]` (pending). `--role-id` answers it no, so the invite asks for no Manage Roles.
+role "<name>"? [Y/n]` (approved 2026-11-28). `--role-id` answers it no, so the invite asks for no Manage Roles.
 
 | Id | Status | When | Text |
 |---|---|---|---|

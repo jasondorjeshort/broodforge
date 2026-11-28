@@ -331,7 +331,7 @@ var relayKey = []string{"relay", "loginByDirectMessage"}
 
 // RelayWarning is the import's warning for an export that had the relay key on, without the
 // `warning: ` prefix, export naming the export file (05-debug-interface-credentials.md, The relay
-// key and Claude's terms; pending the owner's review, 2026-11-27); "" when it had it off.
+// key and Claude's terms; approved 2026-11-28); "" when it had it off.
 func (w Written) RelayWarning(export string) string {
 	if !w.RelayOn {
 		return ""

@@ -189,11 +189,11 @@ set`. It does not travel either: `config.Import`, which `config import` and `set
 that already has the key as it is, since that value was set by hand on this host. An export that had it on
 gets a warning, `warning: <export>: relay.loginByDirectMessage is on there and was not imported; it is off
 here until set by hand`, or, when this host's file already says `true`, `... and was not imported; this
-host's own value stands` (both pending the owner's review, 2026-11-27).
+host's own value stands` (both approved 2026-11-28).
 
 A person switches it on by editing the file to `"relay": { "loginByDirectMessage": true }`, then
 `broodforge config check` and `broodforge config reload` (or a restart). While it is on, `config check`,
-`config reload` and `serve` each print (wording pending the owner's review, 2026-11-27):
+`config reload` and `serve` each print (wording approved 2026-11-28):
 
 ```
 warning: <root>/config/instance.json: relay.loginByDirectMessage is on: members sign in through Discord, and the operator answers for Anthropic's terms (https://code.claude.com/docs/en/legal-and-compliance)

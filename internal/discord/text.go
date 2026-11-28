@@ -665,8 +665,7 @@ func couldNotStartText(reason string) string { return "Could not start a session
 // two forms by who asks (the owner's answer 2026-10-31): the owner gets the host command, host
 // being the prefix every printed host command takes (Config.HostCommand), a member what the
 // owner does for them. Who the owner is (the bot application's owner): pending the owner's
-// review, 2026-10-31. The command on a line of its own (hostLoginLines): pending the owner's
-// review, 2026-11-27.
+// review, 2026-10-31. The command on a line of its own (hostLoginLines): approved 2026-11-28.
 func subscriptionReadyText(id string, owner bool, host string) string {
 	if owner {
 		return id + " is added. Sign it in on the host:" + hostLoginLines(id, host)
@@ -764,7 +763,7 @@ func credentialDefaultText(id string) string {
 
 // loginOnHostText is 04's reply to /credential login with the relay off, in two forms by who
 // asks: the owner gets the host command on a line of its own (hostLoginLines), a member what the
-// owner does for them. Pending the owner's review, 2026-11-27.
+// owner does for them. Approved 2026-11-28.
 func loginOnHostText(id string, owner bool, host string) string {
 	if owner {
 		return "Sign " + id + " in on the host:" + hostLoginLines(id, host)
@@ -773,10 +772,10 @@ func loginOnHostText(id string, owner bool, host string) string {
 }
 
 // The login relay's texts (04, Credentials, with relay.loginByDirectMessage on). Standing from
-// 2026-10-14: relayDoneText, dmRefusedText, relayNoCodeText and relayExitText. Pending the
-// owner's review, 2026-11-27: every other one 04 words. not 04, the coder's: relayExitBareText,
-// relayStoppingText and relayNotYoursText; the coordinator's: relayNotRecordedText,
-// notLoginButtonText and notLoginFormText.
+// 2026-10-14: relayDoneText, dmRefusedText, relayNoCodeText and relayExitText. Approved
+// 2026-11-28: every other one 04 words, and relayExitBareText, relayStoppingText,
+// relayNotYoursText, relayNotRecordedText, notLoginButtonText and notLoginFormText, which
+// 04-ux-login-relay.md words.
 
 // subscriptionRelayText is /credential add kind:subscription's reply to the owner and a member
 // alike while the relay is on.
@@ -818,10 +817,10 @@ const (
 	relayExitBareText     = "Login failed: the engine's sign-in exited without a message. Run /credential login to try again."
 	relayStoppingText     = "Broodforge is stopping; run /credential login again once it is back."
 	relayNotYoursText     = "This sign-in is another member's."
-	// not 04 (the coordinator's wording, for the owner): the status confirmed the sign-in but
-	// recording it failed (reason record).
+	// 04-ux-login-relay.md: the status confirmed the sign-in but recording it failed (reason
+	// record).
 	relayNotRecordedText = "Signed in, but the host could not record it. Run /credential login to try again."
-	// not 04: a button or a form whose custom id is the relay's prefix but not its shape.
+	// 04-ux-login-relay.md: a button or a form whose custom id is the relay's prefix but not its shape.
 	notLoginButtonText = "This is not a sign-in button this bot sent."
 	notLoginFormText   = "This is not a sign-in form this bot sent."
 )

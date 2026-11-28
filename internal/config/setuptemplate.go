@@ -91,7 +91,7 @@ func SetupInstance(o SetupOptions) *Doc {
 	d.set("How long an interrupted engine has before it is killed.", RawValue(20), "spawn", "interruptTimeoutSeconds")
 	d.set("The directory holding bin/ and share/; empty is the binary's parent directory.", RawValue(o.Install), "paths", "install")
 	d.set("A JSON-lines copy of the audit log, or null.", json.RawMessage("null"), "audit", "fileSink")
-	// Pending the owner's review, 2026-11-27: not 04's, the coder's wording.
+	// Approved 2026-11-28: the coder's wording, not in 04.
 	d.set("The Discord direct-message login relay, off by default; set true only by hand, after reading "+
 		"Anthropic's terms (code.claude.com/docs/en/legal-and-compliance) and, in the Broodforge source's docs, "+
 		"docs/design/05-debug-interface-credentials.md, The relay key and Claude's terms.", RawValue(false), "relay", "loginByDirectMessage")

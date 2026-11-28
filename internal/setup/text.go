@@ -86,18 +86,18 @@ const (
 	textGitTreeKey = "The key file %s would be inside the git working tree %s, where a commit could carry it. Name another folder for the root, or set credentials.keyFile outside it."
 )
 
-// S1.tilde, pending (new, 2026-11-27): the folder still starts with ~ once a leading ~, ~/ or ~\
+// S1.tilde, approved 2026-11-28 (new 2026-11-27): the folder still starts with ~ once a leading ~, ~/ or ~\
 // is read as the home folder (~user/x, or ~ where the home folder is unknown); asks again when the
 // folder was asked for. The folder as given.
 const textTilde = `%s starts with a ~ that the setup cannot read as your home folder: only ~, ~/ or ~\ at the start is. Name the folder in full.`
 
-// S1.home, pending (new, 2026-11-27): the folder is the home folder itself (--root ~); asks again
+// S1.home, approved 2026-11-28 (new 2026-11-27): the folder is the home folder itself (--root ~); asks again
 // when the folder was asked for. The folder, then it again for the example.
 const textHome = "%s is your home folder itself; the root needs a folder of its own, for example %s/broodforge. Name another folder."
 
 // The root step's refusals as records (`fix  root  ...`): the temp one (decisions/
 // 0027-setup-guided.md, The guided run), the git working tree's (approved 2026-11-27 with
-// S1.gittree), and, pending (new, 2026-11-27), the ~ left over and the home folder.
+// S1.gittree), and, approved 2026-11-28 (new 2026-11-27), the ~ left over and the home folder.
 const (
 	recordTemp       = "%s is inside the temporary folder %s"
 	recordGitTree    = "%s is inside the git working tree %s"
@@ -219,7 +219,7 @@ const textWhichIsYou = ", which is you"
 
 // The role question asked at step 8, when the bot is in the server already and the invite link is
 // behind: the approved question (discord.go, textRoleAsk) without its sentence on the link,
-// pending (new, 2026-11-27). The role's name.
+// approved 2026-11-28 (new 2026-11-27). The role's name.
 const textRoleAskLater = `Let setup create the role "%s"? [Y/n]`
 
 // S4.none, approved 2026-11-26: the bot is in no server. Its head, then the invite link
