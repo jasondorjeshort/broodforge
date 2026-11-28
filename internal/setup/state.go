@@ -64,6 +64,14 @@ type State struct {
 	heldToken string
 	heldAsk   bool
 
+	// The start: the held control address, released before the bot starts; started once the
+	// start step printed ok (or, under --check, found a bot serving), so next says the bot runs;
+	// the bot's and the server's names for S9.live, as the Discord steps learned them.
+	hold      *binding
+	started   bool
+	botName   string
+	guildName string
+
 	// --from: the export, read before the root is resolved, and what its import wrote.
 	from     *config.ExportDoc
 	imported []string

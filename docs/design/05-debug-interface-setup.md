@@ -9,9 +9,9 @@ rule per key, the refusal table and the owner's texts are there and are not repe
 Drive. `broodforge setup [<step>] [--root <path>] [--instance <name>] [--repo <url>] [--project
 <id>] [--guild <id>] [--channels yes|no] [--project-channel <id>] [--notice-channel <id>] [--category
 <id>] [--ended-category <id>] [--create-role yes|no] [--role <name>] [--role-id <id>] [--engine-path <path>] [--from <export>]
-[--discord live|dry-run] [--guided] [--check] [--yes] [--wait <seconds>] [--json]` runs the steps in the companion's order (`root`,
+[--discord live|dry-run] [--guided] [--start yes|no] [--check] [--yes] [--wait <seconds>] [--json]` runs the steps in the companion's order (`root`,
 `config`, `key`, `engine`, `token`, `application`, `guild`, `channels`, `role`, `git-credential`,
-`project`, `defaults`, `check`, `next`), one line each: `ok  <step>  <detail>`, `skip  <step>
+`project`, `defaults`, `check`, `start`, `next`), one line each: `ok  <step>  <detail>`, `skip  <step>
 <already>` or `fix  <step>  <what the owner does>`; `--json` one object each,
 `{"result":"ok|skip|fix","step":"<step>","detail":"<text>"}`, the `key` step's object adding
 `"key"` and `"path"`, the one print. Every prompt has a flag; `--yes` takes every shown default and
@@ -110,6 +110,21 @@ step like the temp root: `fix  root  <root> is inside the git working tree <top>
 `S1.repo-clone`'s) names the binary and the root with forward slashes, double-quoted when they hold a
 space, so it runs as written in Git Bash and cmd, and in PowerShell too unless it opens with a quoted
 path, which PowerShell runs only after `& ` (04's `S11.space` says so under such a line).
+The start (`decisions/0027-setup-guided.md`, The start; P47): on a root whose `discord.mode` is `live`
+the `start` step releases the control address, then starts the installed service (Windows: the task
+`Broodforge-<instance>` or `Broodforge` whose action names this root, read with `schtasks.exe /Query
+/TN <name> /XML` and started with `/Run`; Linux: none yet), `ok  start  <task>  <address>`, or else a
+detached `<this binary> --root <root> serve`, `ok  start  serving  <address>  pid <n>  <log>` (the log
+is `<root>/data/serve.out.log`), and waits on `status` every 200 ms: 60 s to a first answer, 180 s overall while it
+answers `starting` and the child lives. A child that exits is `fix  start  the bot did not start:
+<the log's first error: line>; its output is <log>` and `refused-start`; a bound passing kills
+the detached child, waits for its exit and is `timeout-start` (a service's bot is left alone); a task the host will not run is `fix  start  <its line>; start the task from an
+elevated shell`. A breakaway the window's job refused adds `warning: this window's job holds the bot;
+closing the window may end it` on stderr. `skip  start` otherwise: `dry-run` (the flag, or a root not
+`live`, as the scripted Discord leaves it), `--start no`, `no starter` (a test's Env), under `--check`
+`serving` or `not running`. `next` says the bot is running after `ok  start`, or under `--check`
+after `skip  start  serving`. `setup start` runs the step alone and binds nothing: a bot that answers, `starting` included, is `skip  start
+serving  <address>`, exit 0; another setup is `setup-running`.
 Observe. `setup --check` prints every step's line, changes nothing, binds nothing, polls nothing,
 and exits 1 with `error: check-failed: <steps>` naming the steps that printed `fix`; it is
 `(file)` and runs beside a bot. While a setup runs it holds the control address: `status` answers
@@ -124,7 +139,10 @@ after a refused clone needs no `--repo`. On a dry-run root, `setup --check` with
 its records to `<root>/data/setup.log`, setup's own file, each after a UTC time, the `old` and
 `new` records too, the `key` record without the key, and its refusal as `<time>  error  <code>
 <message>`; the file is opened once the control address is held, so `--check` and a run refused at
-the bind log nothing. It is how an agent reads a run the owner made at his own terminal.
+the bind log nothing. It is how an agent reads a run the owner made at his own terminal. The `start`
+record is appended after the hold is released, and `setup start` appends its own once it starts a
+bot. A bot setup started detached writes its output to `<root>/data/serve.out.log`, appended to on
+every start; `status --expect ok` and that file are how an agent reads it afterwards.
 
 Reproduce. Discord without Discord: `BROODFORGE_SETUP_FAKE_DISCORD=<script>` makes the five
 Discord steps and `check`'s `discord check` call a scripted Discord in place of the real one, the
@@ -165,6 +183,13 @@ the rerun records alone, the picks' flags alone, `~`, the git working tree). The
 ./internal/setup -run TestEngine` (a stand-in found only in the test's home `.local/bin`; a launcher refused
 `not-exe` with `S6.shim`, Enter at `S6.missing` judging the flag's path again and a typed path; a folder given,
 `refused-engine`; an updated engine still `mismatch-engine`; `engine.gitBashPath`) and `go test ./internal/spawn -run TestEnginePath` (each reason code).
+The start: `go test ./internal/setup -run 'TestStart|TestTaskXMLFromPipe'` (each row of the companion's
+table against a stand-in bot, an in-process control server answering `status` by an injectable
+clock: a child that exits, none answering at 60 s, `starting` for 65 s then `ok`, `starting` past 180 s,
+the host refusing the task; the task's XML as a pipe gives it and as UTF-16) and `go test
+./internal/spawn -run TestStartDetached` (the child outlives its starter, its exit arrives on the
+channel, its own child shares its hidden console). No test starts a bot through `setup`; the
+scripted runs (`tests/repro/setup.sh`, `dev-instance.sh`) stay `dry-run` and print `skip  start  dry-run`.
 
 Isolation. No line prints a secret: the key once, in the `key` step's line, never again; the bot
 token and the git credential are read hidden or from stdin and stored by id. One secret per

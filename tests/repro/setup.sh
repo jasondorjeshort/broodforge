@@ -95,8 +95,10 @@ grep -qx 'ok  check  discord check  guild  3000  Test' "$work/out" || fail "disc
 grep -qx 'ok  check  push  scratch  ok' "$work/out" || fail "no push check line in check"
 git -C "$repo" branch --list 'broodforge/*' | grep -q . && fail "the push check wrote a branch at the remote"
 grep -q '^skip  git-credential  deferred' "$work/out" || fail "git-credential is not deferred"
+# The scripted Discord leaves the root dry-run, so the start step starts no bot.
+grep -qx 'skip  start  dry-run' "$work/out" || fail "no skip  start  dry-run"
 grep -q "^ok  engine  .*/stub/claude[^/]*  2\.1\.296$" "$work/out" || fail "the engine is not the stand-in"
-bad=$(grep -v -E '^(ok  |fix  (guild|role)  |skip  git-credential  )' "$work/out" || true)
+bad=$(grep -v -E '^(ok  |fix  (guild|role)  |skip  git-credential  |skip  start  dry-run$)' "$work/out" || true)
 [ -z "$bad" ] || fail "the fresh run printed: $bad"
 grep -q "$token" "$work/out" "$work/err" "$r1/config/instance.json" "$r1/credentials/store.json" && fail "the token is in the clear"
 # No secret in any file under the root, the log included, nor the key on stderr (its one print is
@@ -247,6 +249,9 @@ show "setup with a bot running" "$bf" setup --yes --root "$r1"
 	fail "no running refusal"
 show "setup --check with a bot running" "$bf" setup --check --root "$r1"
 [ "$code" = 0 ] || fail "setup --check with a bot exited $code"
+grep -qx 'skip  start  serving' "$work/out" || fail "setup --check did not find the bot serving"
+show "setup start with a bot running" "$bf" setup start --root "$r1"
+[ "$code" = 0 ] && grep -qx "skip  start  serving  .*" "$work/out" || fail "setup start beside a bot exited $code"
 "$bf" stop --root "$r1" >/dev/null
 wait "$serve" || fail "serve exited $?"
 

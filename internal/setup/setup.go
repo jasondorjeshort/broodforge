@@ -22,6 +22,7 @@ import (
 	"github.com/jasondorjeshort/broodforge/internal/config"
 	"github.com/jasondorjeshort/broodforge/internal/control"
 	"github.com/jasondorjeshort/broodforge/internal/discord"
+	"github.com/jasondorjeshort/broodforge/internal/spawn"
 	"github.com/jasondorjeshort/broodforge/internal/store"
 )
 
@@ -131,6 +132,9 @@ type Options struct {
 	// EnginePath is --engine-path (decisions/0027-setup-guided.md, The engine): the engine
 	// step's first candidate, judged by spawn.EnginePath and never searched past.
 	EnginePath string
+	// NoStart is --start no (decisions/0027-setup-guided.md, The start): the start step starts
+	// nothing, for scripts; next then says nothing is running.
+	NoStart bool
 }
 
 // Echo is one line of a command the check step runs in process (config check, spawn
@@ -180,10 +184,15 @@ type Env struct {
 	// FakeDiscord marks Discord as the scripted fake (BROODFORGE_SETUP_FAKE_DISCORD): refused
 	// live-instance on a live root, and discord.mode is left dry-run.
 	FakeDiscord bool
-	// ServiceInstalled reports whether a service (the scheduled task or the unit `setup
-	// service` installs) runs the bot on this root; the closing line depends on it. nil is
-	// cannot tell, read as no service: `setup service` (P23) is not built, so the CLI sets none.
-	ServiceInstalled func() bool
+	// ServiceInstalled names the service installed for root (decisions/0027-setup-guided.md, The
+	// start): on Windows the scheduled task Broodforge-<instance> or Broodforge whose action
+	// names root, on Linux none yet. nil is none. The CLI sets the host's (ServiceInstalled).
+	ServiceInstalled func(root, instance string) (name string, ok bool)
+	// ServiceStart starts the named service (schtasks /Run on Windows); its error's text is the
+	// host's line. Start starts a detached process (spawn.StartDetached). The start step starts
+	// the bot through one of them; both nil is `skip  start  no starter`, a test's environment.
+	ServiceStart func(name string) error
+	Start        func(path string, args []string, logPath string) (*spawn.Detached, error)
 	// TempDir is the OS temporary directory a live root may not be inside (decisions/
 	// 0027-setup-guided.md, The guided run); nil is os.TempDir.
 	TempDir func() string
@@ -288,7 +297,9 @@ func (s *State) runAll(ctx context.Context, steps []Step) error {
 			return control.NewError(CodeLiveInstance, "the scripted Discord (BROODFORGE_SETUP_FAKE_DISCORD) is refused on a live instance")
 		}
 	}
-	if !s.check {
+	// `setup start` is exempt from the bind: it probes the address itself and writes nothing but
+	// its log (stepStart).
+	if !s.check && o.Step != "start" {
 		// The root's configured name may differ from --instance: a bot under that name owns
 		// the files setup would write.
 		if c := s.configured; c != "" && c != s.instance {
@@ -302,7 +313,9 @@ func (s *State) runAll(ctx context.Context, steps []Step) error {
 		if err != nil {
 			return err
 		}
-		defer b.close()
+		// Held until the start step releases it, or the run ends.
+		s.hold = b
+		defer s.release()
 		// The log opens once the address is held: a run refused at the bind logs nothing.
 		if err := s.log.open(s.root); err != nil {
 			return err
@@ -361,7 +374,7 @@ func (s *State) after(err error) error {
 
 // stepNumbers are 04's step numbers by step name; a step without one counts as the one before.
 var stepNumbers = map[string]int{"root": 1, "config": 2, "key": 3, "engine": 4, "token": 5, "application": 5,
-	"guild": 6, "channels": 7, "role": 8, "git-credential": 9, "project": 9, "defaults": 9, "check": 10, "next": 10}
+	"guild": 6, "channels": 7, "role": 8, "git-credential": 9, "project": 9, "defaults": 9, "check": 10, "start": 11, "next": 11}
 
 func stepNumber(step string) int {
 	if n, ok := stepNumbers[step]; ok {
@@ -455,6 +468,9 @@ func (s *State) runStep(ctx context.Context, st Step) error {
 		}
 		if s.check {
 			return nil // --check reports the refusal as the step's fix and goes on
+		}
+		if line.After != nil {
+			_ = line.After() // the text that follows a refusal's line (S9.failed); the refusal stands
 		}
 		return ce
 	}

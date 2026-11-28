@@ -3,6 +3,7 @@
 package setup
 
 import (
+	"errors"
 	"os"
 
 	"golang.org/x/sys/unix"
@@ -40,3 +41,10 @@ func pinnedEngine(func(string) (string, bool)) string { return "/opt/broodforge/
 
 // deniedHint is what the owner does about a denied control address.
 const deniedHint = "run this with sudo"
+
+// ServiceInstalled is none on Linux until P26 installs a unit (decisions/0027-setup-guided.md,
+// The start), so the start step starts a detached serve.
+func ServiceInstalled(string, string) (string, bool) { return "", false }
+
+// ServiceStart has no service to start on Linux yet; ServiceInstalled never names one.
+func ServiceStart(name string) error { return errors.New("no service " + name + " on this host") }

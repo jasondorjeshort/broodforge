@@ -94,6 +94,7 @@ for s in token application guild; do
 done
 grep -qx "ok  channels  dry-run 100 fake, 200 claude-code; fixtures $repo/fixtures/engine" "$tmp/out" || fail "no dry-run channels line"
 grep -qx 'ok  role  dry-run 10' "$tmp/out" || fail "no dry-run role line"
+grep -qx 'skip  start  dry-run' "$tmp/out" || fail "no skip  start  dry-run: the run skill starts this instance"
 grep -qx 'ok  next  the dry-run instance is ready: broodforge serve --discord dry-run starts it; a rerun with --discord live adds Discord' "$tmp/out" ||
 	fail "no dry-run closing line"
 grep -q 'discord check' "$tmp/out" && fail "a discord check line under dry-run"
@@ -150,6 +151,7 @@ show "setup --discord live, the scripted Discord" env BROODFORGE_SETUP_FAKE_DISC
 grep -q -e mismatch -e '^old  ' -e '^new  ' "$tmp/out" "$tmp/err" && fail "the live run printed a mismatch or a replacement"
 grep -qx 'ok  channels  Sessions 9001, #broodforge 9002, #broodforge-notices 9003, Ended sessions 9004' "$tmp/out" || fail "the channels were not made"
 grep -qx 'ok  role  Trusted  9005  held by 6000; discord.mode stays dry-run (scripted Discord)' "$tmp/out" || fail "the role was not written"
+grep -qx 'skip  start  dry-run' "$tmp/out" || fail "the scripted Discord run did not skip the start"
 grep -qE '"(100|200)": \{' "$root/config/projects/broodforge.json" && fail "a placeholder channel is kept"
 grep -q '"10"' "$root/config/instance.json" && fail "the placeholder role is kept"
 grep -q '"9002": {' "$root/config/projects/broodforge.json" || fail "the lobby is not configured"

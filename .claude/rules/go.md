@@ -36,8 +36,9 @@ paths:
 - `json.Decoder.DisallowUnknownFields` on configuration files only, never on the engine stream:
   an unknown field or kind there is read, not refused.
 - No host branching (`runtime.GOOS`, `_windows.go`, `//go:build windows`) outside `spawn`, the
-  worktree removal it owns, `control`, and `setup`'s `host_windows.go` and `host_linux.go` (the
-  elevated part and hidden terminal input are host code by nature; no other file of `setup` branches).
+  worktree removal it owns, `control`, and `setup`'s `host_windows.go`, `host_linux.go` and their
+  tests (the elevated part and hidden terminal input are host code by nature; no other file of
+  `setup` branches).
 - One package per component of `docs/design/03-architecture.md`'s table, under `internal/`; a
   package imports only the components its row names, and the `cli` row lists that package's
   exceptions (the standalone and `(file)` subcommands), nothing beyond them; test files excepted;

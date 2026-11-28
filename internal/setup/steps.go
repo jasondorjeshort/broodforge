@@ -44,11 +44,11 @@ func gitCredentialPrompt(url string) string {
 	return to + " (not shown; Enter to add later with setup git-credential):"
 }
 
-// nextText is the live form's closing line (the owner's answer 2026-10-31): with a service
-// installed the bot is running; without one, or when setup cannot tell, nothing is, and the
-// line names the host command (HostCommand) that starts it.
-func nextText(service bool, host string) string {
-	if service {
+// nextText is the live form's closing line (the owner's answer 2026-10-31): with the bot
+// started the bot is running; otherwise (--start no) nothing is, and the line names the host
+// command (HostCommand) that starts it.
+func nextText(running bool, host string) string {
+	if running {
 		return textNext
 	}
 	return "Setup done. Nothing is running yet: start the bot with " + host + " serve, then in Discord run /register and /credential add."
@@ -97,6 +97,7 @@ func Steps() []Step {
 		{"project", stepProject},
 		{"defaults", stepDefaults},
 		{"check", stepCheck},
+		{"start", stepStart},
 		{"next", stepNext},
 	}
 }
@@ -1544,7 +1545,8 @@ func stepCheck(ctx context.Context, s *State) (Line, error) {
 	return summary, control.NewError(CodeCheckFailed, step)
 }
 
-// stepNext is the one closing line; under --check with a fix printed, what to run instead.
+// stepNext is the one closing line; under --check with a fix printed, what to run instead. It
+// says the bot is running after `ok  start`, or under --check after `skip  start  serving`.
 func stepNext(_ context.Context, s *State) (Line, error) {
 	if s.check && len(s.fixed) > 0 {
 		if s.opt.DryRun {
@@ -1556,6 +1558,7 @@ func stepNext(_ context.Context, s *State) (Line, error) {
 	if s.opt.DryRun {
 		return ok("next", textNextDryRun), nil
 	}
-	service := s.env.ServiceInstalled != nil && s.env.ServiceInstalled()
-	return ok("next", nextText(service, HostCommand(s.root))), nil
+	// The bot runs when the start step printed ok, whether a service or setup started it, or
+	// under --check found it serving.
+	return ok("next", nextText(s.started, HostCommand(s.root))), nil
 }

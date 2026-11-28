@@ -67,6 +67,14 @@ var Texts = map[string]string{
 	"reason-absent":    textReasonAbsent,
 	"reason-not-exe":   textReasonNotExe,
 	"reason-version":   textReasonVersion,
+	"S9.live":          textStartLive,
+	"S9.commands":      textStartCommands,
+	"S9.background":    textStartBackground,
+	"S9.held":          textStartHeld,
+	"S9.task":          textStartTask,
+	"S9.task-runs":     textStartTaskRuns,
+	"S9.failed":        textStartFailed,
+	"S9.job":           textStartJob,
 }
 
 // InstallPage is S6.missing's install page.

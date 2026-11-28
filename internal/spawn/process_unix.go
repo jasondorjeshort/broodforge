@@ -6,6 +6,7 @@ package spawn
 
 import (
 	"os"
+	"os/exec"
 	"strconv"
 	"syscall"
 	"time"
@@ -70,4 +71,12 @@ func ownsDir(dir string, fi os.FileInfo) (bool, error) {
 		return false, &os.PathError{Op: "owner", Path: dir, Err: syscall.ENOTSUP}
 	}
 	return int(st.Uid) == os.Geteuid(), nil
+}
+
+// startDetached starts the command in a session of its own, so the terminal that started it,
+// and its hangup, do not reach it (StartDetached).
+func startDetached(build func() *exec.Cmd) (*exec.Cmd, bool, error) {
+	cmd := build()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	return cmd, false, cmd.Start()
 }

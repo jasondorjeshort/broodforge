@@ -200,7 +200,7 @@ func TestSteps(t *testing.T) {
 	for _, s := range discordSteps {
 		want = append(want, "skip "+s)
 	}
-	want = append(want, "skip git-credential", "ok project", "ok defaults", "ok check", "ok check", "ok check", "ok next")
+	want = append(want, "skip git-credential", "ok project", "ok defaults", "ok check", "ok check", "ok check", "skip start", "ok next")
 	if got := results(out); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("lines:\n%s\nwant %v", out, want)
 	}
@@ -227,26 +227,34 @@ func TestSteps(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(f.root, "config", "instance.json")); err != nil || !bytes.Contains(b, []byte(`"//"`)) {
 		t.Errorf("instance.json has no comments: %v", err)
 	}
-	// No service installed (the fixture's Env sets none): the closing line names the binary and
-	// the root.
+	// No starter (the fixture's Env sets none), so nothing started: the closing line names the
+	// binary and the root.
+	if !strings.Contains(out, "skip  start  no starter\n") {
+		t.Errorf("no `skip  start  no starter`:\n%s", out)
+	}
 	if want := "ok  next  Setup done. Nothing is running yet: start the bot with " + setup.HostCommand(f.root) +
 		" serve, then in Discord run /register and /credential add.\n"; !strings.HasSuffix(out, want) || !strings.Contains(want, " --root "+f.root+" serve") {
 		t.Errorf("closing line:\n%s\nwant %q", out, want)
 	}
 }
 
-// TestNextService: with a service installed the closing line says the bot is running (the
-// owner's answer 2026-10-31 keeps the old line there).
+// TestNextService: on a live root with a service installed, the start step starts it and the
+// closing line says the bot is running (the owner's answer 2026-10-31 keeps the old line there).
 func TestNextService(t *testing.T) {
-	f := newFixture(t)
+	f := withFake(newFixture(t), fresh())
+	clk := &syncClock{now: time.Unix(0, 0)}
+	bot := newStandin(t, f, clk, serving)
 	var out syncBuffer
-	env := f.env(strings.NewReader(""), &out)
-	env.ServiceInstalled = func() bool { return true }
+	env := f.env(strings.NewReader(tokA+"\n"), &out)
+	env.Clock = clk
+	env.ServiceInstalled = func(string, string) (string, bool) { return "Broodforge-" + f.instance, true }
+	env.ServiceStart = func(string) error { return bot.listen() }
 	if err := setup.Run(context.Background(), f.opts(), env); err != nil {
 		t.Fatalf("setup: %v\n%s", err, out.String())
 	}
-	if !strings.Contains(out.String(), "ok  next  the bot is running. ") {
-		t.Errorf("closing line:\n%s", out.String())
+	addr, _ := control.Address(f.root, f.instance)
+	if want := "\nok  start  Broodforge-" + f.instance + "  " + addr + "\nok  next  the bot is running. "; !strings.Contains(out.String(), want) {
+		t.Errorf("closing lines:\n%s\nwant %q", out.String(), want)
 	}
 }
 
@@ -767,7 +775,7 @@ func TestDryRun(t *testing.T) {
 		t.Fatalf("setup --discord dry-run refused %s:\n%s", c, out)
 	}
 	want := []string{"ok root", "ok config", "ok key", "ok engine", "skip token", "skip application", "skip guild",
-		"ok channels", "ok role", "skip git-credential", "ok project", "ok defaults", "ok check", "ok check", "ok check", "ok next"}
+		"ok channels", "ok role", "skip git-credential", "ok project", "ok defaults", "ok check", "ok check", "ok check", "skip start", "ok next"}
 	if got := results(out); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("lines:\n%s\nwant %v", out, want)
 	}

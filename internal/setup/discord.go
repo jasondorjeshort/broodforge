@@ -357,6 +357,7 @@ func stepApplication(ctx context.Context, s *State) (Line, error) {
 	if err != nil {
 		return discordFail(step, "the application", err)
 	}
+	s.botName = app.BotName // for the start's S9.live
 	have := inst.String("discord", "applicationId")
 	switch {
 	case have == app.ID:
@@ -1163,6 +1164,7 @@ func (s *State) discordEchoes(ctx context.Context) []Echo {
 	if err != nil {
 		return []Echo{{Text: name + "error: start-discord: " + control.OneLine(err.Error())}}
 	}
+	s.guildName = res.Name // for the start's S9.live
 	out := []Echo{{OK: true, Text: name + "guild  " + res.Guild + "  " + res.Name}}
 	for _, cl := range res.Lines {
 		out = append(out, Echo{OK: cl.State == "present" && cl.Perms == "perms:ok",

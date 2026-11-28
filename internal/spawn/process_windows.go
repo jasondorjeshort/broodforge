@@ -339,3 +339,22 @@ func ownsDir(dir string, _ os.FileInfo) (bool, error) {
 	}
 	return false, nil
 }
+
+// startDetached starts the command with no window and in a new process group, so a Ctrl-C in
+// the starter's console does not reach it and closing that console does not end it; first out
+// of the starter's job (CREATE_BREAKAWAY_FROM_JOB), and again without that flag when the job
+// does not allow a breakaway (access denied), reported as still in the job. Never
+// DETACHED_PROCESS: the bot keeps a hidden console, which its plain children inherit, so none
+// of them opens a window (StartDetached).
+func startDetached(build func() *exec.Cmd) (*exec.Cmd, bool, error) {
+	flags := uint32(windows.CREATE_NO_WINDOW | windows.CREATE_NEW_PROCESS_GROUP)
+	cmd := build()
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: flags | windows.CREATE_BREAKAWAY_FROM_JOB}
+	err := cmd.Start()
+	if err == nil || !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		return cmd, false, err
+	}
+	cmd = build()
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: flags}
+	return cmd, true, cmd.Start()
+}

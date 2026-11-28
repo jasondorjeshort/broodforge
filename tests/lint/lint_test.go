@@ -135,10 +135,12 @@ var hostPackages = map[string]bool{
 }
 
 // hostFiles are the only other files that may: setup's host files (go.md: "no other file of
-// `setup` branches").
+// `setup` branches"), and the Windows file's test of the task read, which P47 of
+// 08-implementation-plan-setup-guided.md puts beside it with the windows build tag.
 var hostFiles = map[string]bool{
-	"internal/setup/host_windows.go": true,
-	"internal/setup/host_linux.go":   true,
+	"internal/setup/host_windows.go":      true,
+	"internal/setup/host_linux.go":        true,
+	"internal/setup/host_windows_test.go": true,
 }
 
 // anyFiles are internal/engine's raw stream layer, as go.md states it: parse.go and its test's

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -161,4 +162,17 @@ func TestJoinKillOnCloseJob(t *testing.T) {
 	if selfJob == 0 {
 		t.Error("no job held")
 	}
+}
+
+// consoleShared is the detached child's grandchild's report: "shared" when its console has more
+// than one process attached (it inherited the bot's hidden console), "own" when it is alone in
+// it (it made a console, and a window, of its own, as a child of a DETACHED_PROCESS would).
+func consoleShared() string {
+	proc := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetConsoleProcessList")
+	list := make([]uint32, 16)
+	n, _, _ := proc.Call(uintptr(unsafe.Pointer(&list[0])), uintptr(len(list)))
+	if n > 1 {
+		return "shared"
+	}
+	return "own"
 }

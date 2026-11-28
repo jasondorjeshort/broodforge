@@ -18,19 +18,21 @@ import (
 	"github.com/jasondorjeshort/broodforge/internal/control"
 	"github.com/jasondorjeshort/broodforge/internal/discord"
 	"github.com/jasondorjeshort/broodforge/internal/setup"
+	"github.com/jasondorjeshort/broodforge/internal/spawn"
 )
 
 // setupCmd is `broodforge setup [<step>] [--root <path>] [--instance <name>] [--repo <url>]
 // [--project <id>] [--guild <id>] [--channels yes|no] [--project-channel <id>] [--notice-channel
 // <id>] [--category <id>] [--ended-category <id>] [--create-role yes|no] [--role <name>]
 // [--role-id <id>] [--engine-path <path>] [--from <export>] [--discord live|dry-run] [--guided]
-// [--check] [--yes] [--wait <seconds>] [--json]` (ADR 0027; the companions decisions/0027-setup-commands.md and
+// [--start yes|no] [--check] [--yes] [--wait <seconds>] [--json]` (ADR 0027; the companions decisions/0027-setup-commands.md and
 // 0027-setup-guided.md; 05-debug-interface-setup.md): one `ok`, `skip` or `fix`
 // line per step, exit 0, 1 (one stderr `error: <code>: ...` line) or 2. It is standalone: with
 // no --root and no BROODFORGE_ROOT the default root applies (05-cli-conventions.md, the
-// exception to the missing-root rule). Not --check, it binds the control address for its
-// lifetime, a listener beside serve; --check is (file). `setup token` is this command with the
-// step `token`: lookup tries two words first and finds no `setup token`.
+// exception to the missing-root rule). Not --check, it binds the control address until its start
+// step releases it, a listener beside serve; --check is (file), and `setup start` binds nothing.
+// `setup token` is this command with the step `token`: lookup tries two words first and finds no
+// `setup token`.
 var setupCmd = Command{
 	Name:  "setup",
 	Class: ClassStandalone,
@@ -51,6 +53,7 @@ var setupCmd = Command{
 		{Name: "from", Kind: FlagString, Value: "<export>", Usage: "a config export to start from"},
 		{Name: "discord", Kind: FlagString, Default: "live", Value: "live|dry-run", Usage: "dry-run calls no Discord and writes the development placeholders"},
 		{Name: "guided", Kind: FlagBool, Usage: "print the guided texts and read the answers from stdin, terminal or not"},
+		{Name: "start", Kind: FlagString, Default: "yes", Value: "yes|no", Usage: "start the bot in the background at the end on a live root"},
 		{Name: "check", Kind: FlagBool, Usage: "report every step; change, bind and poll nothing"},
 		{Name: "yes", Kind: FlagBool, Usage: "take every shown default; refuse where there is none"},
 		{Name: "wait", Kind: FlagInt, Default: "900", Value: "<seconds>", Usage: "the bound on every poll; 0 is unbounded"},
@@ -66,7 +69,7 @@ func init() {
 }
 
 func runSetup(ctx context.Context, env *Env) error {
-	for _, f := range []string{"channels", "create-role"} {
+	for _, f := range []string{"channels", "create-role", "start"} {
 		if v := env.String(f); v != "" && v != "yes" && v != "no" {
 			return &usageError{"setup: --" + f + " " + strconv.Quote(v) + ": want yes or no"}
 		}
@@ -106,11 +109,14 @@ func runSetup(ctx context.Context, env *Env) error {
 		CreateRole: env.String("create-role"), Role: env.String("role"), From: env.String("from"), DryRun: dryRun,
 		Guided: env.Bool("guided"), ProjectChannel: env.String("project-channel"), NoticeChannel: env.String("notice-channel"),
 		Category: env.String("category"), EndedCategory: env.String("ended-category"), RoleID: env.String("role-id"),
-		EnginePath: env.String("engine-path")}
+		EnginePath: env.String("engine-path"), NoStart: env.String("start") == "no"}
 	// paths.install is written empty: the binary's parent directory, as the template says, never
 	// a checkout or temporary directory the binary happened to run from.
 	se := setup.Env{Stdin: env.Stdin, Stdout: env.Out.w, Stderr: env.Stderr, TTY: tty, EchoOff: echoOff,
-		LookupEnv: os.LookupEnv, LookPath: exec.LookPath, Checks: setupChecks, Discord: discord.NewSetupAPI}
+		LookupEnv: os.LookupEnv, LookPath: exec.LookPath, Checks: setupChecks, Discord: discord.NewSetupAPI,
+		// The start (decisions/0027-setup-guided.md, The start): the host's service, else a
+		// detached serve.
+		ServiceInstalled: setup.ServiceInstalled, ServiceStart: setup.ServiceStart, Start: spawn.StartDetached}
 	// The scripted Discord for the repro script and the Proof (05-debug-interface-setup.md):
 	// setup refuses it live-instance on a live root. --discord dry-run calls no Discord, so the
 	// script is not read (dry-run wins).

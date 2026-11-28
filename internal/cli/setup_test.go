@@ -176,6 +176,11 @@ func TestProofSetup(t *testing.T) {
 			if c != "skip git-credential" {
 				t.Errorf("git-credential: %s", c)
 			}
+		case step == "start":
+			// The scripted Discord leaves the root dry-run: no bot is started.
+			if !strings.Contains(r.Stdout, "\nskip  start  dry-run\nok  next  ") {
+				t.Errorf("start: %s\n%s", c, r.Stdout)
+			}
 		case !strings.HasPrefix(c, "ok "):
 			t.Errorf("%s, want ok", c)
 		}

@@ -54,3 +54,6 @@ func TestInterruptEscalatesToGroupKill(t *testing.T) {
 		}
 	}
 }
+
+// consoleShared has no meaning off Windows: a Unix process has no console window.
+func consoleShared() string { return "shared" }

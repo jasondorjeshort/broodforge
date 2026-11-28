@@ -47,7 +47,12 @@ companion's placeholder rule (a `--discord live` run replaces a dry-run root's p
 dry-run root the owner chooses to promote, never `dev`. `dev-live` may run as the always-up Task
 Scheduler task `Broodforge-dev-live`, started at boot under the owner's account by
 `scripts/dev-task.ps1` and installed by the owner from an elevated shell; agents redeploy it with
-the same script (the run skill, 2c). The script refuses `dev`, which keeps no task.
+the same script (the run skill, 2c). The script refuses `dev`, which keeps no task. A `setup` on
+`dev-live` with the bot stopped ends by starting that task (`schtasks.exe /Run`), never a detached bot
+beside it: `ok  start  Broodforge-dev-live  <address>` (`decisions/0027-setup-guided.md`, The start;
+a task this account cannot read is none, and the detached start is used). A `setup` on `dev`, or on
+any root the scripted Discord leaves `dry-run`, prints `skip  start  dry-run` and starts nothing:
+the run skill starts the development instance.
 
 Drive. Build (`CGO_ENABLED=0 go build -o bin/ ./cmd/broodforge`), `export
 BROODFORGE_ROOT="$LOCALAPPDATA/Broodforge/dev"` (and `unset BROODFORGE_KEY_FILE`: the override is

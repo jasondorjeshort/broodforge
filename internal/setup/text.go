@@ -433,6 +433,42 @@ const (
 // S8.ok, approved 2026-11-25: every check line passing.
 const textCheckOK = "Everything checks out."
 
+// Step 11, the start: S9.*, each approved 2026-11-26, printed after the start record.
+const (
+	// S9.live's first paragraph: the bot's name, the server's.
+	textStartLive = `The bot is live: "%s" shows online in %s.`
+	// S9.live's second paragraph: the host command twice, the log.
+	textStartCommands = "  Stop it:         %s stop\n  Start it again:  %s setup start\n  Its output:      %s"
+	// S9.live's last paragraph.
+	textStartBackground = `It runs in the background and keeps running after you close this window,
+until this computer restarts or you stop it.`
+	// S9.held, in place of S9.live's last paragraph when the window's job would not let the bot go.
+	textStartHeld = `It runs in the background until this computer restarts or you stop it.
+This window may be holding it: if the bot stops when you close the window,
+start it again from a window you keep open.`
+	// S9.task, in place of S9.live's last two paragraphs when an installed task or unit started
+	// it: its commands (the host command twice), then its last paragraph, the task or unit, wrapped.
+	textStartTask     = "  Stop it:         %s stop\n  Start it again:  %s setup start"
+	textStartTaskRuns = "It runs as %s, which starts it again when this computer restarts."
+	// S9.failed, after the fix line: the error line, the log.
+	textStartFailed = "The bot did not start: %s. Its output is in %s."
+	// S9.job, the text of the warning: line on stderr.
+	textStartJob = "this window's job holds the bot; closing the window may end it"
+)
+
+// not 04: the coder's wording (P47), pending the owner's review.
+const (
+	// S9.live's first paragraph when the run could not learn the bot's or the server's name.
+	textStartLiveUnnamed = "The bot is live: it shows online in Discord."
+	// The start record's reason when the bot exited without an error: line: its exit code.
+	textStartExited = "it exited with code %d before it answered"
+	// The start record's reasons when a bound of the wait passed: the address, the bound in s.
+	textStartNoAnswer      = "no answer at %s within %d s"
+	textStartStillStarting = "still starting at %s after %d s"
+	// Added to a bound's reason when the child could not be ended after it: its pid.
+	textStartNotEnded = "; it could not be ended, pid %d"
+)
+
 // wrap folds text to width columns at spaces, paragraph by paragraph (a paragraph is a line of
 // text; a blank line is kept). A command set off by two spaces on each side, as 04 writes
 // one inside a sentence, is never broken: it stays whole on one line, the two spaces kept
