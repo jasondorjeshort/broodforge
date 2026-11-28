@@ -349,3 +349,44 @@ func TestPreflight(t *testing.T) {
 		t.Errorf("empty install: %+v", c)
 	}
 }
+
+// TestEnginePath: each reason code of preflight's engine-path check, the one setup judges every
+// candidate by (decisions/0027-setup-guided.md, The engine); checkEnginePath gives its detail.
+func TestEnginePath(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "claude.exe")
+	if err := os.WriteFile(exe, []byte("x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	shim := filepath.Join(dir, "claude.cmd")
+	if err := os.WriteFile(shim, []byte("x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(dir, "folder.exe")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		path, reason, detail string
+	}{
+		{"", EnginePathUnset, "engine.path is not set"},
+		{"claude.exe", EnginePathNotAbsolute, "is not absolute"},
+		{filepath.Join(dir, "missing.exe"), EnginePathUnreadable, "engine.path: "},
+		{folder, EnginePathNotFile, "is not a file"},
+		{exe, "", filepath.ToSlash(exe)},
+	}
+	if runtime.GOOS == "windows" {
+		cases = append(cases, struct{ path, reason, detail string }{shim, EnginePathNotExe, "is not the engine's .exe"})
+	} else {
+		cases = append(cases, struct{ path, reason, detail string }{shim, "", filepath.ToSlash(shim)})
+	}
+	for _, c := range cases {
+		r := EnginePath(c.path)
+		if r.OK != (c.reason == "") || r.Reason != c.reason || !strings.Contains(r.Detail, c.detail) {
+			t.Errorf("EnginePath(%q) = %+v, want reason %q and %q", c.path, r, c.reason, c.detail)
+		}
+		if k := checkEnginePath(c.path); k.Name != "engine-path" || k.OK != r.OK || k.Detail != r.Detail {
+			t.Errorf("checkEnginePath(%q) = %+v, EnginePath %+v", c.path, k, r)
+		}
+	}
+}

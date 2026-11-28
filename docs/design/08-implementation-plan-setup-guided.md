@@ -212,7 +212,8 @@ setup_test.go` (a stand-in found only in the test's home `.local/bin`; a launche
 Windows with `S6.shim`; a typed path at `S6.missing`; an updated engine still `mismatch-engine`);
 `05-debug-interface-setup.md`. Proof: `go test ./internal/setup -run TestEngine` and `go test
 ./internal/spawn -run TestEnginePath`; `scratch run -- bash tests/repro/setup.sh` exit 0. Does not: ask
-which engine or which mode; read the version again on a plain rerun; run a turn. Depends on: P45.
+which engine or which mode; record the version again on a plain rerun (every rerun reads and
+compares it; only `setup engine` records); run a turn. Depends on: P45.
 
 ## P47. The start (medium; owner sees the texts; owner steps)
 

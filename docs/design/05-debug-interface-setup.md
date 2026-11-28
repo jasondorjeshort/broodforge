@@ -8,7 +8,7 @@ rule per key, the refusal table and the owner's texts are there and are not repe
 
 Drive. `broodforge setup [<step>] [--root <path>] [--instance <name>] [--repo <url>] [--project
 <id>] [--guild <id>] [--channels yes|no] [--project-channel <id>] [--notice-channel <id>] [--category
-<id>] [--ended-category <id>] [--create-role yes|no] [--role <name>] [--role-id <id>] [--from <export>]
+<id>] [--ended-category <id>] [--create-role yes|no] [--role <name>] [--role-id <id>] [--engine-path <path>] [--from <export>]
 [--discord live|dry-run] [--guided] [--check] [--yes] [--wait <seconds>] [--json]` runs the steps in the companion's order (`root`,
 `config`, `key`, `engine`, `token`, `application`, `guild`, `channels`, `role`, `git-credential`,
 `project`, `defaults`, `check`, `next`), one line each: `ok  <step>  <detail>`, `skip  <step>
@@ -66,6 +66,22 @@ the next run meets the check again there; under `--check` the `project` step lea
 In `check`, one line per project whose canonical exists: `ok  check  push  <project id>  ok`, or a
 failing `push  <project id>  <git's line>` and `check-failed`; `--check` reads the credential as a
 reader (no store write, no sweep), so it still runs beside a bot.
+The engine search (`decisions/0027-setup-guided.md`, The engine; P46): `--engine-path <path>` is judged
+alone and never searched past; otherwise the pinned place, `engine.path` and `PATH` (reversed under
+`--discord dry-run`), then `claude.exe` and `claude` in `~/.local/bin`. Each candidate is judged by
+`spawn.EnginePath`, preflight's engine-path check, whose reason codes are `unset`, `not-absolute`,
+`not-exe` (Windows: a launcher, not the `.exe`), `unreadable` and `not-file`; a candidate is passed
+over only when nothing is at its path, so one that is there but cannot be read is named. A refused `--engine-path` is `fix  engine  <the check's text>` and `refused-engine`;
+nothing found is `fix  engine  install Claude Code`, with `; refused: <the check's text>; ...` naming each
+refused candidate, and waits (`timeout-engine`). Guided, no engine found prints `S6.refused` per refused
+candidate with a short reason (the record keeps the check's text; `S6.shim` after a `not-exe`), then
+waits at `S6.missing`, in a form naming the given path when only a given path was judged: Enter looks
+again, judging a given path again, a typed line (quotes stripped, `~` expanded) replaces it, the end of
+stdin is `needs-input-engine`; a written engine prints `S6.found`, `S6.version` and `S6.login`. Tests
+replace the pinned place through `Env.PinnedEngine`, so a host's pinned engine is never run. `engine.gitBashPath`, when empty, is
+written with Git's `bin/bash.exe` one or two directories above the `git` on `PATH`; a miss leaves it
+empty. The version rule is unchanged: a rerun reads `--version` and an updated engine is
+`mismatch-engine`, lifted by `setup engine`.
 The guided run (`decisions/0027-setup-guided.md`, The guided run; the texts by id in `04-ux-setup.md`
 and `04-ux-setup-start-and-sign-in.md`, built in `internal/setup/text.go`): a run on a terminal without
 `--yes`, or any run with `--guided`, prints 04's prose and step titles and asks its questions on stderr,
@@ -145,7 +161,10 @@ practice repository, the token, the four picks and the role pick against a scrip
 `--guided --yes` exit 2); the Go proof: `go test ./internal/setup -run
 'TestGuided|TestPractice|TestPick|TestTempRoot|TestTokenHeld|TestLog|TestTilde|TestGitTreeRoot'` (the walk
 with its texts asserted by their constants and its records equal to a `--yes` run's with the picks' flags,
-the rerun records alone, the picks' flags alone, `~`, the git working tree).
+the rerun records alone, the picks' flags alone, `~`, the git working tree). The engine search: `go test
+./internal/setup -run TestEngine` (a stand-in found only in the test's home `.local/bin`; a launcher refused
+`not-exe` with `S6.shim`, Enter at `S6.missing` judging the flag's path again and a typed path; a folder given,
+`refused-engine`; an updated engine still `mismatch-engine`; `engine.gitBashPath`) and `go test ./internal/spawn -run TestEnginePath` (each reason code).
 
 Isolation. No line prints a secret: the key once, in the `key` step's line, never again; the bot
 token and the git credential are read hidden or from stdin and stored by id. One secret per

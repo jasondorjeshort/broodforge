@@ -128,6 +128,9 @@ type Options struct {
 	Category       string
 	EndedCategory  string
 	RoleID         string
+	// EnginePath is --engine-path (decisions/0027-setup-guided.md, The engine): the engine
+	// step's first candidate, judged by spawn.EnginePath and never searched past.
+	EnginePath string
 }
 
 // Echo is one line of a command the check step runs in process (config check, spawn
@@ -184,9 +187,13 @@ type Env struct {
 	// TempDir is the OS temporary directory a live root may not be inside (decisions/
 	// 0027-setup-guided.md, The guided run); nil is os.TempDir.
 	TempDir func() string
-	// Home is the home directory a leading ~ of a path flag or answer names; nil is
-	// os.UserHomeDir.
+	// Home is the home directory a leading ~ of a path flag or answer names, and the one whose
+	// .local/bin the engine search looks in; nil is os.UserHomeDir.
 	Home func() (string, error)
+	// PinnedEngine is the place setup host pins the engine, the engine search's first; nil is
+	// the host's own (%ProgramData%\Broodforge\engine\claude.exe, /opt/broodforge/engine/claude),
+	// which a test replaces so a pinned engine on its host is never run.
+	PinnedEngine func() string
 }
 
 // pollEvery is how often a waiting fix is tried again.

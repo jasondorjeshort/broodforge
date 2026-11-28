@@ -5,7 +5,7 @@ package setup
 import "strings"
 
 // The guided run's texts (docs/design/04-ux-setup.md, 04-ux-setup-start-and-sign-in.md; 04
-// below), every text of those files but steps 4, 11 and 12, each constant commented with its 04
+// below), every text of those files but steps 11 and 12, each constant commented with its 04
 // id and status as 04 marks it. A string 04 does not give is marked `not 04:`. A fenced block of
 // 04 is kept here as 04 wraps it; a text 04 gives in a table or a sentence is one paragraph,
 // wrapped to 78 columns when printed (wrap). A `<...>` value of 04 is a %s or %d here, filled in
@@ -141,6 +141,58 @@ const textKeyAbout = `Broodforge encrypts the tokens it stores with a key it mak
 in a file outside the root. The key is shown once, on the next line. Keep a
 copy in your password manager: if that file is lost, the stored tokens
 cannot be read again and each has to be given anew.`
+
+// S6.what, approved 2026-11-26: the engine step's opening, once, when the step prints anything.
+const textEngineWhat = `The engine is what does the work in a session: Claude Code, on this
+computer. Each person uses their own Claude login or API key, and what a
+session uses counts against that person's plan.`
+
+// S6.missing, approved 2026-11-26: no program found; Enter looks again, a typed line is taken
+// as --engine-path. The home folder, the install page; its last line is the prompt.
+const textEngineMissing = `Claude Code was not found (looked on PATH and in %s/.local/bin).
+Install it with the native installer from %s, then press Enter
+to look again. Or type the full path of the claude program:`
+
+// not 04: S6.missing's form when only a given path was judged (--engine-path, or a line typed
+// at S6.missing), so no search is claimed; Enter judges that path again. The coder's wording
+// (P46), pending the owner's review. The path, the install page.
+const textEngineMissingGiven = `Claude Code was not found at %s.
+Install it with the native installer from %s, then press Enter
+to look again. Or type the full path of the claude program:`
+
+// installPage is S6.missing's <install page>, the engine's own install page with its native
+// installers; checked 2026-11-28 (it answers 200 and has the native installer section).
+const installPage = "https://code.claude.com/docs/en/setup"
+
+// not 04: S6.refused's <the check's reason>, one short phrase per spawn.EnginePath reason code,
+// and for a program whose --version failed; the record line keeps the check's full text. The
+// coder's wording (P46), pending the owner's review.
+const (
+	textReasonUnset       = "no path is given"
+	textReasonNotAbsolute = "it is not a full path"
+	textReasonNotExe      = "it is not the engine's .exe"
+	textReasonAbsent      = "it is not there"
+	textReasonUnreadable  = "it cannot be read"
+	textReasonNotFile     = "it is not a file"
+	textReasonVersion     = "it did not answer --version"
+)
+
+// S6.found, approved 2026-11-25 (its question is not asked): a program is found. The version,
+// the path.
+const textEngineFound = "Found Claude Code %s at %s."
+
+// S6.refused, approved 2026-11-25: the engine-path check refuses a path found or typed. The
+// path, the check's reason.
+const textEngineRefused = "%s cannot be used: %s."
+
+// S6.shim, approved 2026-11-25: after S6.refused, only for the reason not-exe. The home folder.
+const textEngineShim = "Broodforge needs the program file itself, claude.exe, not a launcher script. The native installer puts it in %s/.local/bin."
+
+// S6.version, approved 2026-11-26: the engine is written. The version, then HostCommand.
+const textEngineVersion = "Broodforge records the version it was set up with (%s) and will not start when Claude Code has been updated since. After an update, run:  %s setup engine"
+
+// S6.login, approved 2026-11-25: after S6.version.
+const textEngineLogin = "Each person also needs a Claude login before their first session; the last step shows how."
 
 // S2.ask, approved 2026-11-25: printed only when no stored token works; its last line is the
 // question, default no.

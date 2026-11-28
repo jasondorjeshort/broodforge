@@ -56,7 +56,21 @@ var Texts = map[string]string{
 	"S1.repo-ok-p2":    textRepoOKPracticeNext,
 	"S8.ok":            textCheckOK,
 	"title":            textTitle,
+	"S6.what":          textEngineWhat,
+	"S6.missing":       textEngineMissing,
+	"S6.found":         textEngineFound,
+	"S6.refused":       textEngineRefused,
+	"S6.shim":          textEngineShim,
+	"S6.version":       textEngineVersion,
+	"S6.login":         textEngineLogin,
+	"S6.missing-given": textEngineMissingGiven,
+	"reason-absent":    textReasonAbsent,
+	"reason-not-exe":   textReasonNotExe,
+	"reason-version":   textReasonVersion,
 }
+
+// InstallPage is S6.missing's install page.
+const InstallPage = installPage
 
 // Wrap is wrap.
 var Wrap = wrap

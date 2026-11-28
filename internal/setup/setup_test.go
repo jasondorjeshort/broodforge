@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 	"github.com/jasondorjeshort/broodforge/internal/discord"
 	"github.com/jasondorjeshort/broodforge/internal/git/gittest"
 	"github.com/jasondorjeshort/broodforge/internal/setup"
+	"github.com/jasondorjeshort/broodforge/internal/spawn"
 	"github.com/jasondorjeshort/broodforge/internal/spawn/spawntest"
 )
 
@@ -99,14 +101,20 @@ func (f *fixture) env(stdin io.Reader, stdout io.Writer) setup.Env {
 			}
 			return os.LookupEnv(k)
 		},
-		LookPath: func(string) (string, error) {
-			if f.engine == "" {
+		// The engine alone is on this PATH: no git, so no engine.gitBashPath (TestEngineGitBash).
+		LookPath: func(name string) (string, error) {
+			if f.engine == "" || !strings.HasPrefix(name, "claude") {
 				return "", errors.New("not found")
 			}
 			return f.engine, nil
 		},
-		Clock:   &fakeClock{now: time.Unix(0, 0)},
-		Install: f.dir,
+		// A home of the test's own: the engine search looks in its .local/bin.
+		Home: func() (string, error) { return filepath.Join(f.dir, "home"), nil },
+		// The pinned place under the test's directory on every host, so an engine pinned on the
+		// host running the tests is never run.
+		PinnedEngine: func() string { return filepath.Join(f.dir, "programdata", "Broodforge", "engine", "claude.exe") },
+		Clock:        &fakeClock{now: time.Unix(0, 0)},
+		Install:      f.dir,
 		// The fixture's scripted Discord is not marked FakeDiscord, so the root is judged against
 		// the temporary directory: one that holds no fixture root (TestTempRoot injects its own).
 		TempDir: func() string { return filepath.Join(f.dir, "no-temp") },
@@ -1077,4 +1085,272 @@ func lineWithPrefix(out, prefix string) bool {
 		}
 	}
 	return false
+}
+
+// standin copies this test binary, the stand-in engine, to path (made executable).
+func standin(t *testing.T, path string) string {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.ToSlash(path)
+}
+
+// engineKeys is the instance file's engine.path, engine.version and engine.gitBashPath.
+func (f *fixture) engineKeys() (string, string, string) {
+	f.t.Helper()
+	d, _, err := config.ReadDoc(f.root + "/config/instance.json")
+	if err != nil || d == nil {
+		f.t.Fatalf("read the instance file: %v", err)
+	}
+	return d.String("engine", "path"), d.String("engine", "version"), d.String("engine", "gitBashPath")
+}
+
+// unsetEngine runs setup with the engine on PATH, then clears engine.path and engine.version and
+// takes the engine off PATH, so the next engine step searches with nothing configured.
+func (f *fixture) unsetEngine() {
+	f.t.Helper()
+	if out, c := f.run(""); c != "" {
+		f.t.Fatalf("setup refused %s:\n%s", c, out)
+	}
+	f.setKey("instance.json", `""`, "engine", "path")
+	f.setKey("instance.json", `""`, "engine", "version")
+	f.engine = ""
+}
+
+// TestEngineLocalBin (P46): an engine found only in the home's .local/bin, where the native
+// installer puts it, is written; the plain rerun is skip; an updated engine is still
+// mismatch-engine, lifted by setup engine.
+func TestEngineLocalBin(t *testing.T) {
+	f := newFixture(t)
+	f.engine = ""
+	want := standin(t, filepath.Join(f.dir, "home", ".local", "bin", "claude.exe"))
+	out, c := f.run("")
+	if c != "" || !strings.Contains(out, "\nok  engine  "+want+"  2.1.296\n") {
+		t.Fatalf("code %q:\n%s", c, out)
+	}
+	if p, v, _ := f.engineKeys(); p != want || v != "2.1.296" {
+		t.Errorf("engine.path %q, engine.version %q", p, v)
+	}
+	if out, c := f.run(""); c != "" || !strings.Contains(out, "\nskip  engine  "+want+"  2.1.296\n") {
+		t.Errorf("rerun: code %q:\n%s", c, out)
+	}
+	t.Setenv(spawntest.EnvVersion, "2.1.300")
+	if out, c := f.run(""); c != "mismatch-engine" {
+		t.Errorf("an updated engine: code %q:\n%s", c, out)
+	}
+	if out, c := f.run("", func(o *setup.Options) { o.Step = "engine" }); c != "" || !strings.Contains(out, "ok  engine  "+want+"  2.1.300") {
+		t.Errorf("setup engine: code %q:\n%s", c, out)
+	}
+}
+
+// TestEngineGuided (P46): with no engine found, a guided run opens step 4 with S6.what, names a
+// launcher given by --engine-path with S6.refused (and S6.shim where the check refuses it as a
+// launcher, Windows), waits at S6.missing, looks again on Enter, and takes a typed path; then
+// S6.found, S6.version and S6.login, each once. A guided rerun on the configured engine prints
+// the skip record and no text; the end of stdin at S6.missing is needs-input-engine.
+func TestEngineGuided(t *testing.T) {
+	f := newFixture(t)
+	f.unsetEngine()
+	home := filepath.ToSlash(filepath.Join(f.dir, "home"))
+	shim := filepath.Join(f.dir, "npm", "claude.cmd")
+	if err := os.MkdirAll(filepath.Dir(shim), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shim, []byte("@echo off\r\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	shim = filepath.ToSlash(shim)
+	nothing := filepath.ToSlash(filepath.Join(f.dir, "nothing", "claude.exe"))
+	typed := standin(t, filepath.Join(f.dir, "elsewhere", "claude.exe"))
+	// Enter judges the flag's launcher again; a typed path that is not there; a quoted one.
+	in := &answers{lines: []string{"", nothing, `"` + typed + `"`}}
+	out, errOut, c, _ := f.runGuided(in, func(o *setup.Options) { o.Step, o.EnginePath = "engine", shim })
+	if c != "" || !strings.Contains(out, "ok  engine  "+typed+"  2.1.296\n") {
+		t.Fatalf("code %q:\n%s\n%s", c, out, errOut)
+	}
+	if p, v, _ := f.engineKeys(); p != typed || v != "2.1.296" {
+		t.Errorf("engine.path %q, engine.version %q", p, v)
+	}
+	T := setup.Texts
+	givenShim := fmt.Sprintf(T["S6.missing-given"], shim, setup.InstallPage)
+	has(t, "stderr", errOut, fmt.Sprintf(T["title"], 4, 12, "The engine"), T["S6.what"], givenShim,
+		fmt.Sprintf(T["S6.missing-given"], nothing, setup.InstallPage),
+		setup.Wrap(fmt.Sprintf(T["S6.refused"], nothing, T["reason-absent"])),
+		setup.Wrap(fmt.Sprintf(T["S6.found"], "2.1.296", typed)),
+		setup.Wrap(fmt.Sprintf(T["S6.version"], "2.1.296", setup.HostCommand(f.root))), setup.Wrap(T["S6.login"]))
+	if n := strings.Count(errOut, givenShim); n != 2 {
+		t.Errorf("S6.missing for the flag printed %d times, want 2 (its refusal, then Enter):\n%s", n, errOut)
+	}
+	if strings.Contains(errOut, "looked on PATH") {
+		t.Errorf("S6.missing claims a search where only given paths were judged:\n%s", errOut)
+	}
+	if n := strings.Count(errOut, T["S6.what"]); n != 1 {
+		t.Errorf("S6.what printed %d times", n)
+	}
+	if strings.Contains(errOut, "engine.path") {
+		t.Errorf("S6.refused shows the check's raw text:\n%s", errOut)
+	}
+	shimText := setup.Wrap(fmt.Sprintf(T["S6.shim"], home))
+	if r := spawn.EnginePath(shim); r.Reason == spawn.EnginePathNotExe {
+		refused := setup.Wrap(fmt.Sprintf(T["S6.refused"], shim, T["reason-not-exe"]))
+		if n := strings.Count(errOut, refused); n != 2 {
+			t.Errorf("S6.refused for the launcher printed %d times, want 2", n)
+		}
+		if n := strings.Count(errOut, shimText); n != 2 {
+			t.Errorf("S6.shim printed %d times, want 2", n)
+		}
+	} else {
+		// A host that takes a launcher as a file runs it, and its --version fails.
+		has(t, "stderr", errOut, setup.Wrap(fmt.Sprintf(T["S6.refused"], shim, T["reason-version"])))
+		if strings.Contains(errOut, shimText) {
+			t.Error("S6.shim printed for a reason other than not-exe")
+		}
+	}
+
+	out, errOut, c, _ = f.runGuided(&answers{}, func(o *setup.Options) { o.Step = "engine" })
+	if c != "" || strings.TrimSpace(out) != "skip  engine  "+typed+"  2.1.296" || errOut != "" {
+		t.Errorf("guided rerun: code %q:\n%s\nstderr:\n%s", c, out, errOut)
+	}
+
+	// No flag: S6.missing names the search; the end of stdin there is needs-input-engine; Enter
+	// after the native installer put the engine in .local/bin takes it.
+	g := newFixture(t)
+	g.unsetEngine()
+	ghome := filepath.ToSlash(filepath.Join(g.dir, "home"))
+	missing := fmt.Sprintf(T["S6.missing"], ghome, setup.InstallPage)
+	if _, errOut, c, _ := g.runGuided(&answers{}, func(o *setup.Options) { o.Step = "engine" }); c != "needs-input-engine" ||
+		!strings.Contains(errOut, missing) {
+		t.Errorf("stdin ended at S6.missing: code %q:\n%s", c, errOut)
+	}
+	local := ghome + "/.local/bin/claude.exe"
+	in = &answers{lines: []string{""}, before: map[int]func(){0: func() { standin(t, local) }}}
+	out, errOut, c, _ = g.runGuided(in, func(o *setup.Options) { o.Step = "engine" })
+	if c != "" || !strings.Contains(out, "ok  engine  "+local+"  2.1.296\n") || strings.Count(errOut, missing) != 1 {
+		t.Errorf("Enter after installing in .local/bin: code %q:\n%s\n%s", c, out, errOut)
+	}
+}
+
+// TestEngineGuidedFlagAgain (P46): Enter at S6.missing after a --engine-path that is not there
+// yet judges that path again, so an engine installed there since is taken.
+func TestEngineGuidedFlagAgain(t *testing.T) {
+	f := newFixture(t)
+	f.unsetEngine()
+	given := filepath.ToSlash(filepath.Join(f.dir, "later", "claude.exe"))
+	in := &answers{lines: []string{""}, before: map[int]func(){0: func() { standin(t, given) }}}
+	out, errOut, c, _ := f.runGuided(in, func(o *setup.Options) { o.Step, o.EnginePath = "engine", given })
+	if c != "" || !strings.Contains(out, "ok  engine  "+given+"  2.1.296\n") {
+		t.Errorf("Enter after installing at the --engine-path: code %q:\n%s\n%s", c, out, errOut)
+	}
+}
+
+// TestEngineRefused (P46): off the guided run, a path given by --engine-path that the check
+// refuses (a folder: not-file on every host) is refused at once with the check's full text
+// (refused-engine), never searched past though the engine is on PATH; a refused candidate in
+// .local/bin is named in the waiting fix line (timeout-engine). Where the check refuses
+// launchers (Windows), a launcher in .local/bin is named the same way.
+func TestEngineRefused(t *testing.T) {
+	f := newFixture(t)
+	folder := filepath.ToSlash(filepath.Join(f.dir, "folder", "claude.exe"))
+	local := filepath.ToSlash(filepath.Join(f.dir, "home", ".local", "bin", "claude.exe"))
+	for _, d := range []string{folder, local} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := spawn.EnginePath(folder)
+	if r.Reason != spawn.EnginePathNotFile {
+		t.Fatalf("a folder: %+v", r)
+	}
+	out, c := f.run("", func(o *setup.Options) { o.EnginePath = folder })
+	if c != "refused-engine" || !strings.Contains(out, "\nfix  engine  "+r.Detail+"\n") {
+		t.Errorf("--engine-path a folder: code %q:\n%s", c, out)
+	}
+	f.engine = ""
+	want := "\nfix  engine  install Claude Code; refused: " + spawn.EnginePath(local).Detail
+	shim := filepath.ToSlash(filepath.Join(f.dir, "home", ".local", "bin", "claude"))
+	if err := os.WriteFile(shim, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if rs := spawn.EnginePath(shim); rs.Reason == spawn.EnginePathNotExe {
+		want += "; " + rs.Detail
+	} else if err := os.Remove(shim); err != nil { // a host that takes it as a file would run it
+		t.Fatal(err)
+	}
+	out, c = f.run("")
+	if c != "timeout-engine" || !strings.Contains(out, want+"\n") {
+		t.Errorf("refused candidates in .local/bin: code %q, want %q:\n%s", c, want, out)
+	}
+}
+
+// TestEngineGitBash (P46): engine.gitBashPath is written when empty and Git's bash.exe stands in
+// the bin directory one or two directories above the git PATH gives; a miss leaves it empty, and
+// a rerun changes nothing.
+func TestEngineGitBash(t *testing.T) {
+	for _, tc := range []struct{ name, git, bash string }{
+		{"one up", "Git/cmd/git.exe", "Git/bin/bash.exe"},
+		{"two up", "Git/mingw64/bin/git.exe", "Git/bin/bash.exe"},
+		{"none", "Git/cmd/git.exe", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			git := filepath.Join(f.dir, filepath.FromSlash(tc.git))
+			files := []string{git}
+			if tc.bash != "" {
+				files = append(files, filepath.Join(f.dir, filepath.FromSlash(tc.bash)))
+			}
+			for _, p := range files {
+				if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte("x"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			run := func() string {
+				var out syncBuffer
+				env := f.env(strings.NewReader(""), &out)
+				look := env.LookPath
+				env.LookPath = func(name string) (string, error) {
+					if name == "git" {
+						return git, nil
+					}
+					return look(name)
+				}
+				if err := setup.Run(context.Background(), f.opts(), env); err != nil {
+					t.Fatalf("setup: %v\n%s", err, out.String())
+				}
+				return out.String()
+			}
+			run()
+			want := ""
+			if tc.bash != "" {
+				want = filepath.ToSlash(filepath.Join(f.dir, filepath.FromSlash(tc.bash)))
+			}
+			if _, _, b := f.engineKeys(); b != want {
+				t.Errorf("engine.gitBashPath %q, want %q", b, want)
+			}
+			before, err := os.ReadFile(f.root + "/config/instance.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out := run(); !strings.Contains(out, "\nskip  engine  ") {
+				t.Errorf("rerun:\n%s", out)
+			}
+			if after, _ := os.ReadFile(f.root + "/config/instance.json"); !bytes.Equal(before, after) {
+				t.Error("the rerun changed the instance file")
+			}
+		})
+	}
 }

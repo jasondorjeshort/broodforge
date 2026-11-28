@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -456,9 +457,13 @@ func (s *State) newKey(path string) (Line, error) {
 		After: func() error { return s.prompt.Pause(textKeyPause) }}, nil
 }
 
-// stepEngine finds the engine (the pinned place, the configured path, PATH; reversed under
-// --discord dry-run), reads its --version as spawn preflight does, and writes engine.path and
-// engine.version when absent.
+// stepEngine finds the engine (findEngine), reads its --version as spawn preflight does, and
+// writes engine.path and engine.version when absent (decisions/0027-setup-guided.md, The
+// engine); engine.gitBashPath is written when empty and Git's bash.exe is found (gitBash), a
+// miss being no error. Guided, the step opens with S6.what when it prints anything: with no
+// engine found it waits at S6.missing (guidedEngine); once it writes, S6.found, S6.version and
+// S6.login. A configured engine whose version changed stays mismatch-engine, lifted by `setup
+// engine`; a rerun that finds the configured pair prints skip and nothing else.
 func stepEngine(_ context.Context, s *State) (Line, error) {
 	const step = "engine"
 	inst, err := s.instanceDoc()
@@ -469,18 +474,16 @@ func stepEngine(_ context.Context, s *State) (Line, error) {
 		return s.noConfig(step)
 	}
 	cfgPath, cfgVer := inst.String("engine", "path"), inst.String("engine", "version")
-	found := s.findEngine(cfgPath)
-	if found == "" {
-		return Line{Result: ResultFix, Step: step, Detail: "install Claude Code", Wait: true}, nil
-	}
-	_, ver, err := spawn.EngineVersion(found)
-	if err != nil {
-		var se *spawn.Error
-		msg := err.Error()
-		if errors.As(err, &se) {
-			msg = se.Message
+	var found, ver string
+	if s.proseOn() && s.asking() {
+		if found, ver, err = s.guidedEngine(cfgPath); err != nil {
+			return Line{}, err
 		}
-		return Line{Result: ResultFix, Step: step, Detail: found + " --version: " + msg + "; install Claude Code", Wait: true}, nil
+	} else {
+		var waiting *Line
+		if found, ver, waiting = s.searchEngine(cfgPath); waiting != nil {
+			return *waiting, nil
+		}
 	}
 	have := found + "  " + ver
 	pathOff := cfgPath != "" && filepath.ToSlash(filepath.Clean(cfgPath)) != found
@@ -501,22 +504,53 @@ func stepEngine(_ context.Context, s *State) (Line, error) {
 		}
 		cfgPath, cfgVer = "", ""
 	}
+	bash := ""
+	if !s.check && inst.String("engine", "gitBashPath") == "" {
+		bash = s.gitBash()
+	}
 	if cfgPath != "" && cfgVer != "" {
-		return skip(step, have), nil
+		if bash == "" {
+			return skip(step, have), nil
+		}
+		if err := s.writeEngine(inst, "", "", bash); err != nil {
+			return Line{}, err
+		}
+		return ok(step, have), nil
 	}
 	if s.check {
 		return fix(step, "engine.path and engine.version are not set; run setup"), nil
 	}
-	if err := inst.Set("", config.RawValue(found), "engine", "path"); err != nil {
-		return Line{}, toControl(err)
-	}
-	if err := inst.Set("", config.RawValue(ver), "engine", "version"); err != nil {
-		return Line{}, toControl(err)
-	}
-	if err := config.WriteDoc(s.instancePath(), inst); err != nil {
+	s.openEngine()
+	s.sayWrapped(fmt.Sprintf(textEngineFound, ver, found))
+	if err := s.writeEngine(inst, found, ver, bash); err != nil {
 		return Line{}, err
 	}
+	s.sayWrapped(fmt.Sprintf(textEngineVersion, ver, HostCommand(s.root)))
+	s.sayWrapped(textEngineLogin)
 	return ok(step, have), nil
+}
+
+// writeEngine sets each non-empty value (engine.path, engine.version, engine.gitBashPath) and
+// writes the instance file.
+func (s *State) writeEngine(inst *config.Doc, path, version, bash string) error {
+	for _, kv := range []struct{ key, v string }{{"path", path}, {"version", version}, {"gitBashPath", bash}} {
+		if kv.v == "" {
+			continue
+		}
+		if err := inst.Set("", config.RawValue(kv.v), "engine", kv.key); err != nil {
+			return toControl(err)
+		}
+	}
+	return config.WriteDoc(s.instancePath(), inst)
+}
+
+// openEngine opens the engine step's prose once: its title and S6.what (nothing unless proseOn).
+func (s *State) openEngine() {
+	if s.titled[4] {
+		return
+	}
+	s.title(4)
+	s.say(textEngineWhat)
 }
 
 func orDash(s string) string {
@@ -526,44 +560,234 @@ func orDash(s string) string {
 	return s
 }
 
-// findEngine is the engine binary: the pinned place setup host fills, else the configured
-// path when it is a file, else the engine on PATH; "" when there is none. Slash form. Under
-// --discord dry-run the order is reversed (PATH, the configured path, the pinned place), so a
-// development root keeps the owner's own engine after setup host has pinned one.
-func (s *State) findEngine(configured string) string {
-	pinned := func() string {
-		if p := pinnedEngine(s.env.LookupEnv); p != "" && isFile(p) {
-			return filepath.ToSlash(p)
+// engineRefusal is a candidate spawn.EnginePath refused, or whose --version failed (reason "").
+type engineRefusal struct {
+	path   string // slash form
+	reason string // a spawn.EnginePath* code
+	detail string // the check's text, or the --version failure: the record line's
+	phrase string // S6.refused's short reason
+}
+
+// refusal is path refused by the check's result r, with its S6.refused phrase.
+func refusal(path string, r spawn.EnginePathResult) engineRefusal {
+	phrase := textReasonUnreadable
+	switch r.Reason {
+	case spawn.EnginePathUnset:
+		phrase = textReasonUnset
+	case spawn.EnginePathNotAbsolute:
+		phrase = textReasonNotAbsolute
+	case spawn.EnginePathNotExe:
+		phrase = textReasonNotExe
+	case spawn.EnginePathNotFile:
+		phrase = textReasonNotFile
+	case spawn.EnginePathUnreadable:
+		if absent(path) {
+			phrase = textReasonAbsent
 		}
-		return ""
 	}
-	conf := func() string {
-		if configured != "" && isFile(configured) {
-			return filepath.ToSlash(filepath.Clean(configured))
+	return engineRefusal{path: path, reason: r.Reason, detail: r.Detail, phrase: phrase}
+}
+
+// absent reports whether nothing is at path: a candidate that is not there is passed over, one
+// that is there but cannot be read is named.
+func absent(path string) bool {
+	_, err := os.Lstat(path)
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// searchEngine is the engine step's search off the guided run: the engine and its version, or
+// the step's fix line. A refused --engine-path is a fix that does not wait (refused-engine); no
+// engine found, or one whose --version fails, is a fix the run polls, naming each refused
+// candidate with the check's text.
+func (s *State) searchEngine(cfgPath string) (string, string, *Line) {
+	const step = "engine"
+	given := s.givenEngine()
+	found, refusals := s.findEngine(cfgPath, given)
+	if found == "" {
+		if given != "" {
+			l := fix(step, refusals[0].detail)
+			return "", "", &l
 		}
-		return ""
+		detail := "install Claude Code"
+		if len(refusals) > 0 {
+			var ds []string
+			for _, r := range refusals {
+				ds = append(ds, r.detail)
+			}
+			detail += "; refused: " + strings.Join(ds, "; ")
+		}
+		return "", "", &Line{Result: ResultFix, Step: step, Detail: detail, Wait: true}
 	}
-	onPath := func() string {
-		look := s.env.LookPath
-		if look == nil {
-			return ""
+	ver, err := engineVersion(found)
+	if err != nil {
+		return "", "", &Line{Result: ResultFix, Step: step, Detail: found + " --version: " + err.Error() + "; install Claude Code", Wait: true}
+	}
+	return found, ver, nil
+}
+
+// engineVersion is spawn.EngineVersion's version, its error the message alone.
+func engineVersion(path string) (string, error) {
+	_, ver, err := spawn.EngineVersion(path)
+	if err != nil {
+		var se *spawn.Error
+		if errors.As(err, &se) {
+			return "", errors.New(se.Message)
 		}
-		p, err := look(engineName)
+		return "", err
+	}
+	return ver, nil
+}
+
+// guidedEngine is the engine step's search in a guided run: with no engine found, each refused
+// candidate gets S6.refused with its short reason (and S6.shim for a launcher), then S6.missing
+// waits (its given-path form when only a given path was judged): Enter looks again, judging a
+// given path again; a typed line is taken as --engine-path. The end of stdin there is
+// needs-input-engine.
+func (s *State) guidedEngine(cfgPath string) (string, string, error) {
+	const step = "engine"
+	given := s.givenEngine()
+	home := "~"
+	if s.env.Home != nil {
+		if h, err := s.env.Home(); err == nil && h != "" {
+			home = filepath.ToSlash(h)
+		}
+	}
+	for {
+		found, refusals := s.findEngine(cfgPath, given)
+		if found != "" {
+			ver, err := engineVersion(found)
+			if err == nil {
+				return found, ver, nil
+			}
+			refusals = append(refusals, engineRefusal{path: found, detail: "--version: " + err.Error(), phrase: textReasonVersion})
+		}
+		s.openEngine()
+		for _, r := range refusals {
+			s.sayWrapped(fmt.Sprintf(textEngineRefused, r.path, r.phrase))
+			if r.reason == spawn.EnginePathNotExe {
+				s.sayWrapped(fmt.Sprintf(textEngineShim, home))
+			}
+		}
+		missing := fmt.Sprintf(textEngineMissing, home, installPage)
+		if given != "" {
+			missing = fmt.Sprintf(textEngineMissingGiven, filepath.ToSlash(given), installPage)
+		}
+		s.prompt.print(missing + " ")
+		line, err := s.prompt.read()
+		if errors.Is(err, io.EOF) {
+			return "", "", endOfInput(step)
+		}
 		if err != nil {
-			return ""
+			return "", "", err
 		}
-		if abs, err := filepath.Abs(p); err == nil {
-			p = abs
+		// Enter looks again: the given path judged again (an engine installed there since is
+		// taken), else the search. A typed line replaces the given path and is judged alone; one
+		// pasted with its quotes (Explorer's "Copy as path") is taken without them.
+		if typed := s.enginePathArg(strings.Trim(strings.TrimSpace(line), `"'`)); typed != "" {
+			given = typed
 		}
-		return filepath.ToSlash(p)
 	}
-	order := []func() string{pinned, conf, onPath}
+}
+
+// givenEngine is --engine-path as the engine step takes it (enginePathArg).
+func (s *State) givenEngine() string { return s.enginePathArg(s.opt.EnginePath) }
+
+// enginePathArg is a given engine path, its spaces trimmed and a leading ~ made the home folder.
+func (s *State) enginePathArg(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" || s.env.Home == nil {
+		return p
+	}
+	return expandHome(p, s.env.Home)
+}
+
+// findEngine is the engine step's search (decisions/0027-setup-guided.md, The engine): a given
+// path (--engine-path, or a line typed at S6.missing) judged alone and never searched past;
+// otherwise the pinned place setup host fills, the configured path and the engine on PATH (that
+// order reversed under --discord dry-run, so a development root keeps the owner's own engine
+// after setup host has pinned one), then claude.exe and claude in ~/.local/bin, where the native
+// installer puts it. Each candidate is judged by spawn.EnginePath: the first it accepts is the
+// engine, slash form; each refused one before it is returned with the check's text, but for a
+// candidate that is not there (absent), which is passed over unnamed unless it was given.
+func (s *State) findEngine(configured, given string) (string, []engineRefusal) {
+	if given != "" {
+		given = filepath.ToSlash(given)
+		if r := spawn.EnginePath(given); !r.OK {
+			return "", []engineRefusal{refusal(given, r)}
+		}
+		return filepath.ToSlash(filepath.Clean(given)), nil
+	}
+	var refused []engineRefusal
+	seen := map[string]bool{}
+	for _, c := range s.engineCandidates(configured) {
+		if c == "" {
+			continue
+		}
+		c = filepath.ToSlash(filepath.Clean(c))
+		if seen[c] {
+			continue
+		}
+		seen[c] = true
+		r := spawn.EnginePath(c)
+		if r.OK {
+			return c, refused
+		}
+		// Passed over only when nothing is there (the launcher check comes before the file's, so
+		// a launcher that is not there is refused not-exe); one there but unreadable is named.
+		if absent(c) {
+			continue
+		}
+		refused = append(refused, refusal(c, r))
+	}
+	return "", refused
+}
+
+// engineCandidates are findEngine's places in order; "" for a place that gives nothing.
+func (s *State) engineCandidates(configured string) []string {
+	var pinned string
+	if s.env.PinnedEngine != nil {
+		pinned = s.env.PinnedEngine()
+	} else {
+		pinned = pinnedEngine(s.env.LookupEnv)
+	}
+	onPath := ""
+	if s.env.LookPath != nil {
+		if p, err := s.env.LookPath(engineName); err == nil {
+			if abs, err := filepath.Abs(p); err == nil {
+				p = abs
+			}
+			onPath = p
+		}
+	}
+	order := []string{pinned, configured, onPath}
 	if s.opt.DryRun {
-		order = []func() string{onPath, conf, pinned}
+		order = []string{onPath, configured, pinned}
 	}
-	for _, f := range order {
-		if p := f(); p != "" {
-			return p
+	if s.env.Home != nil {
+		if h, err := s.env.Home(); err == nil && h != "" {
+			order = append(order, filepath.Join(h, ".local", "bin", "claude.exe"), filepath.Join(h, ".local", "bin", "claude"))
+		}
+	}
+	return order
+}
+
+// gitBash is Git's own bash.exe in the bin directory one or two directories above the git PATH
+// gives, slash form, when that file exists; "" otherwise, and the engine finds Git Bash itself.
+func (s *State) gitBash() string {
+	if s.env.LookPath == nil {
+		return ""
+	}
+	g, err := s.env.LookPath("git")
+	if err != nil {
+		return ""
+	}
+	if abs, err := filepath.Abs(g); err == nil {
+		g = abs
+	}
+	dir := filepath.Dir(g)
+	for _, up := range []string{filepath.Dir(dir), filepath.Dir(filepath.Dir(dir))} {
+		if p := filepath.Join(up, "bin", "bash.exe"); isFile(p) {
+			return filepath.ToSlash(p)
 		}
 	}
 	return ""

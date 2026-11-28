@@ -183,8 +183,12 @@ func TestGuided(t *testing.T) {
 			t.Errorf("stderr lists %q", not)
 		}
 	}
-	if strings.Contains(stderr, "Step 4 of") {
-		t.Errorf("the engine step, which asks and explains nothing yet, has a title:\n%s", stderr)
+	// The engine step (P46) writes the engine on PATH: its title, S6.what, S6.found, S6.version
+	// and S6.login, the title once and no S6.missing.
+	has(t, "stderr", stderr, "\nStep 4 of 12. The engine\n", T["S6.what"], w(fmt.Sprintf(T["S6.found"], "2.1.296", f.engine)),
+		w(fmt.Sprintf(T["S6.version"], "2.1.296", setup.HostCommand(f.root))), w(T["S6.login"]))
+	if strings.Count(stderr, "Step 4 of") != 1 || strings.Contains(stderr, "Claude Code was not found") {
+		t.Errorf("the engine step's texts:\n%s", stderr)
 	}
 	if strings.Count(stderr, T["S0.intro"]) != 1 || !strings.HasPrefix(stderr, T["S0.intro"]) {
 		t.Errorf("the intro is not printed once, first")

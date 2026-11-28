@@ -23,8 +23,8 @@ import (
 // setupCmd is `broodforge setup [<step>] [--root <path>] [--instance <name>] [--repo <url>]
 // [--project <id>] [--guild <id>] [--channels yes|no] [--project-channel <id>] [--notice-channel
 // <id>] [--category <id>] [--ended-category <id>] [--create-role yes|no] [--role <name>]
-// [--role-id <id>] [--from <export>] [--discord live|dry-run] [--guided] [--check] [--yes] [--wait
-// <seconds>] [--json]` (ADR 0027; the companions decisions/0027-setup-commands.md and
+// [--role-id <id>] [--engine-path <path>] [--from <export>] [--discord live|dry-run] [--guided]
+// [--check] [--yes] [--wait <seconds>] [--json]` (ADR 0027; the companions decisions/0027-setup-commands.md and
 // 0027-setup-guided.md; 05-debug-interface-setup.md): one `ok`, `skip` or `fix`
 // line per step, exit 0, 1 (one stderr `error: <code>: ...` line) or 2. It is standalone: with
 // no --root and no BROODFORGE_ROOT the default root applies (05-cli-conventions.md, the
@@ -47,6 +47,7 @@ var setupCmd = Command{
 		{Name: "create-role", Kind: FlagString, Value: "yes|no", Usage: "let setup create the role (default yes)"},
 		{Name: "role", Kind: FlagString, Default: "Trusted", Value: "<name>", Usage: "the role setup looks up or creates"},
 		{Name: "role-id", Kind: FlagString, Value: "<id>", Usage: "a role of the guild to use as it is, given to nobody"},
+		{Name: "engine-path", Kind: FlagString, Value: "<path>", Usage: "the engine program, judged and not searched past"},
 		{Name: "from", Kind: FlagString, Value: "<export>", Usage: "a config export to start from"},
 		{Name: "discord", Kind: FlagString, Default: "live", Value: "live|dry-run", Usage: "dry-run calls no Discord and writes the development placeholders"},
 		{Name: "guided", Kind: FlagBool, Usage: "print the guided texts and read the answers from stdin, terminal or not"},
@@ -104,7 +105,8 @@ func runSetup(ctx context.Context, env *Env) error {
 		Wait: time.Duration(env.Int("wait")) * time.Second, Guild: env.String("guild"), Channels: env.String("channels"),
 		CreateRole: env.String("create-role"), Role: env.String("role"), From: env.String("from"), DryRun: dryRun,
 		Guided: env.Bool("guided"), ProjectChannel: env.String("project-channel"), NoticeChannel: env.String("notice-channel"),
-		Category: env.String("category"), EndedCategory: env.String("ended-category"), RoleID: env.String("role-id")}
+		Category: env.String("category"), EndedCategory: env.String("ended-category"), RoleID: env.String("role-id"),
+		EnginePath: env.String("engine-path")}
 	// paths.install is written empty: the binary's parent directory, as the template says, never
 	// a checkout or temporary directory the binary happened to run from.
 	se := setup.Env{Stdin: env.Stdin, Stdout: env.Out.w, Stderr: env.Stderr, TTY: tty, EchoOff: echoOff,

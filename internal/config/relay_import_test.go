@@ -304,9 +304,13 @@ func (w *setupWorld) run(root, from string) (string, string, error) {
 			return os.LookupEnv(k)
 		},
 		LookPath: func(string) (string, error) { return filepath.ToSlash(exe), nil },
-		Clock:    &steppedSleep{now: time.Unix(0, 0)},
-		Install:  w.dir,
-		TempDir:  func() string { return filepath.Join(w.dir, "no-temp") },
+		// No pinned engine and a home of the test's own, so the engine search finds the stand-in
+		// alone and never runs an engine on the host.
+		PinnedEngine: func() string { return "" },
+		Home:         func() (string, error) { return filepath.Join(w.dir, "home"), nil },
+		Clock:        &steppedSleep{now: time.Unix(0, 0)},
+		Install:      w.dir,
+		TempDir:      func() string { return filepath.Join(w.dir, "no-temp") },
 		Checks: func(context.Context, string) []setup.Echo {
 			return []setup.Echo{{OK: true, Text: "config check  ok  1  0"}, {OK: true, Text: "spawn preflight  ok  backend  same-account"}}
 		},

@@ -81,27 +81,49 @@ func preflightSameAccount(s *SameAccount) []Check {
 }
 
 func checkEnginePath(p string) Check {
-	c := Check{Name: "engine-path"}
+	r := EnginePath(p)
+	return Check{Name: "engine-path", OK: r.OK, Detail: r.Detail}
+}
+
+// The reasons EnginePath refuses a path, each its own code, so setup can tell the launcher case
+// apart for its text (04's S6.shim) and pass over a candidate that is not there.
+const (
+	EnginePathUnset       = "unset"
+	EnginePathNotAbsolute = "not-absolute"
+	EnginePathNotExe      = "not-exe" // Windows only: a launcher, not the engine's .exe (ADR 0020)
+	EnginePathUnreadable  = "unreadable"
+	EnginePathNotFile     = "not-file"
+)
+
+// EnginePathResult is preflight's judgment of an engine path: OK with the path in slash form as
+// Detail, or a refusal with its Reason (one of the EnginePath* codes) and Detail, the check's text.
+type EnginePathResult struct {
+	OK     bool
+	Reason string
+	Detail string
+}
+
+// EnginePath is preflight's engine-path check: an absolute path to a regular file, on Windows
+// the engine's .exe. Setup judges every candidate by it (decisions/0027-setup-guided.md, The
+// engine), so it never writes a path serve would refuse.
+func EnginePath(p string) EnginePathResult {
 	switch {
 	case p == "":
-		c.Detail = "engine.path is not set"
+		return EnginePathResult{Reason: EnginePathUnset, Detail: "engine.path is not set"}
 	case !filepath.IsAbs(p):
-		c.Detail = "engine.path " + quote(p) + " is not absolute"
+		return EnginePathResult{Reason: EnginePathNotAbsolute, Detail: "engine.path " + quote(p) + " is not absolute"}
 	case runtime.GOOS == "windows" && !strings.EqualFold(filepath.Ext(p), ".exe"):
 		// The npm .cmd shim and the extensionless sh wrapper are not the engine (ADR 0020).
-		c.Detail = "engine.path " + quote(p) + " is not the engine's .exe"
-	default:
-		st, err := os.Stat(p)
-		switch {
-		case err != nil:
-			c.Detail = "engine.path: " + err.Error()
-		case !st.Mode().IsRegular():
-			c.Detail = "engine.path " + quote(p) + " is not a file"
-		default:
-			c.OK, c.Detail = true, filepath.ToSlash(p)
-		}
+		return EnginePathResult{Reason: EnginePathNotExe, Detail: "engine.path " + quote(p) + " is not the engine's .exe"}
 	}
-	return c
+	st, err := os.Stat(p)
+	switch {
+	case err != nil:
+		return EnginePathResult{Reason: EnginePathUnreadable, Detail: "engine.path: " + err.Error()}
+	case !st.Mode().IsRegular():
+		return EnginePathResult{Reason: EnginePathNotFile, Detail: "engine.path " + quote(p) + " is not a file"}
+	}
+	return EnginePathResult{OK: true, Detail: filepath.ToSlash(p)}
 }
 
 func checkEngineVersion(path, want string) Check {
