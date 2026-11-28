@@ -5,17 +5,16 @@ Updated: 2026-11-27 by main session (weekly meter reset to 12%; account jdorje)
 
 ## Now
 
-- Pushed: origin/main is 627b9da (P41-P44, P45's first half). Unpushed: the ideas, P49's plan, this handoff.
+- Pushed: origin/main is 1e28a99 (through P50, the /register fix, P51). Unpushed: this handoff.
 - The live root is `~/broodforge-live`, instance pc2, served by the boot task `Broodforge-pc2` (dev-task.ps1);
-  `/register` and `/credential add` still to do. Leftovers untracked in the repo folder: `server-root/`,
+  registered, credentials signed in, the DM relay switched on by the owner 2026-11-28. Leftovers untracked in the repo folder: `server-root/`,
   `try.key` and a folder literally named `~` (hidden by `.gitignore`'s `*~`), each a root or a key.
 
 ## Next
 
 1. `runner`: check the live root answers and both old roots do not, then `rm -rf server-root try.key './~'`
    (always `'./~'`, never a bare `~`).
-2. P50, the /register fix and P51 (the DM relay, off by default) built and reviewed 2026-11-27. Owner steps:
-   `credential login` on the live root; P51's three live relay steps. The owner reviews the pending P45,
+2. P50, the /register fix and P51 pushed 2026-11-28. The owner reviews the pending P45,
    P50 and P51 texts (04-ux.md Credentials, the `not 04` relay texts, the instance.json comment).
 3. P46, P47, P48, then P49 (the boot start, `docs/design/08-implementation-plan-setup-boot.md`, planned and
    reviewed 2026-11-27). Triage (an ADR prediction due 2026-11-30). From 2026-11-07: the ADR 0029
