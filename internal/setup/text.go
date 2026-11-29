@@ -5,7 +5,7 @@ package setup
 import "strings"
 
 // The guided run's texts (docs/design/04-ux-setup.md, 04-ux-setup-start-and-sign-in.md; 04
-// below), every text of those files but steps 11 and 12, each constant commented with its 04
+// below), every text of those files but step 11's boot question (P49), each constant commented with its 04
 // id and status as 04 marks it. A string 04 does not give is marked `not 04:`. A fenced block of
 // 04 is kept here as 04 wraps it; a text 04 gives in a table or a sentence is one paragraph,
 // wrapped to 78 columns when printed (wrap). A `<...>` value of 04 is a %s or %d here, filled in
@@ -468,6 +468,113 @@ const (
 	// Added to a bound's reason when the child could not be ended after it: its pid.
 	textStartNotEnded = "; it could not be ended, pid %d"
 )
+
+// Step 12, the sign-in on a same-account root: S10.*, each approved 2026-11-25 as written but
+// S10.done, S10.later and S10.gone (approved 2026-11-26). A fenced block of 04 is kept as 04
+// wraps it; a block holding a value that moves its breaks is split into its heading, its
+// paragraph (wrapped when printed) and its prompt.
+const (
+	// S10.ask, then its question (default yes).
+	textLoginAsk = `The bot is running, but nobody can start a session yet. Each person first
+registers in Discord and adds a credential, and a Claude subscription needs
+one sign-in on this computer. The setup can take you through yours now.
+`
+	textLoginAskQuestion = "Do it now? [Y/n]:"
+	// S10.register: its heading, its paragraph (the server's name), its prompt.
+	textRegisterHead   = "10a. Register"
+	textRegister       = "In Discord, in any channel of %s, type /register and fill in the name and email your commits should carry. Only you see the bot's answer."
+	textRegisterPrompt = `Press Enter when it says "Registered" (or type s to skip):`
+	// S10.credential, then its prompt.
+	textCredential = `10b. Your credential
+
+In Discord, type /credential add, give it any label (for example pc), and
+choose its kind:
+  - "subscription" to use your Claude plan, or
+  - "api-key" to use an Anthropic API key; a form opens for the key.
+`
+	textCredentialPrompt = "Press Enter when the bot has answered (or type s to skip):"
+	// S10.signin, before what Claude Code prints; S10.code, once its link has gone by.
+	textSignin = `10c. Sign in to Claude
+
+Claude Code prints a sign-in link below. Open it in a browser, sign in with
+the Claude account these sessions should use, and copy the code it shows.
+If this is someone else's credential, send them the link and paste the code
+they send back.`
+	textCode = "Paste the code and press Enter:"
+	// S10.done (approved 2026-11-26): the git name, the project channel's name, the host command,
+	// the project channel's id, the host command.
+	textLoginDone = `%s is ready: in #%s, type /session start.
+
+For a "Start session" button there, run once:
+  %s panel post %s
+
+Other people do the same in Discord: /register, then /credential add; the
+first credential a person adds becomes the one their sessions use. To
+finish someone's subscription sign-in, run this while the bot is running:
+  %s setup login`
+	// S10.later (approved 2026-11-26): the host command, the project channel's name, the host
+	// command, the project channel's id.
+	textLoginLater = `Skipped. Until someone has registered and has a usable credential, nobody
+can start a session. To do it later, run this while the bot is running:
+  %s setup login
+
+For a "Start session" button in #%s, run once while the bot
+is running:
+  %s panel post %s`
+	// S10.noreg: Enter at 10a and still nobody is registered.
+	textNoReg = "No registration has arrived yet. Check that the bot answered you in Discord, then press Enter (or type s to skip):"
+	// S10.one: the git name, the user id.
+	textOne = "Registered: %s (Discord user %s). Is this you? [Y/n]:"
+	// S10.who: its head, an entry (the git name, the user id), its prompt.
+	textWhoHead   = "Registered people:"
+	textWhoEntry  = "%s   (Discord user %s)"
+	textWhoPrompt = "Who is signing in?"
+	// S10.nocred: the git name.
+	textNoCred = "%s has no credential yet. Add one in Discord, then press Enter (or type s to skip):"
+	// S10.which: its head (the git name), an entry (the id, the kind, the label, the status), its
+	// prompt.
+	textWhichHead   = "Credentials of %s:"
+	textWhichEntry  = `%s   %s, "%s", %s`
+	textWhichPrompt = "Which one?"
+	// S10.signedin: the credential id.
+	textSignedIn = "Signed in. %s is ready to use."
+	// S10.failed: the one line.
+	textSignInFailed = "The sign-in did not finish: %s. Press Enter to try again (or type s to skip):"
+	// S10.default: the git name, the credential id.
+	textDefault = "Sessions %s starts will use %s."
+	// S10.default-kept: the git name, the other credential id.
+	textDefaultKept = "%s's sessions keep using %s; /credential default in Discord changes that."
+	// S10.kept: one line per person ready already (the git name, the credential id), then the
+	// question in place of S10.ask (default no).
+	textKept         = "kept (%s: %s)"
+	textKeptQuestion = "Take someone else through it now? [y/N]:"
+	// S10.refused: the bot's message, the credential id.
+	textLoginRefused = "The bot refused: %s. Nothing was recorded for %s. Press Enter to choose again (or type s to skip):"
+	// S10.gone (approved 2026-11-26): the host command twice.
+	textLoginGone = "The bot stopped answering, so this step cannot go on. Start it with  %s setup start  and then run  %s setup login"
+)
+
+// not 04: the coder's wording (P48), pending the owner's review.
+const (
+	// S10.register's <server name> when the run has not learned it (setup login alone asks
+	// Discord nothing).
+	textServerUnknown = "your server"
+	// S10.done's and S10.later's <project channel id> when no project names a lobby, and its
+	// <project channel> (the name, after the #) when the root has no project.
+	textLobbyUnknown     = "<project channel id>"
+	textLobbyNameUnknown = "project"
+	// setup login <id> naming an instance credential (the bot token, a project's git credential):
+	// its id.
+	textInstanceCredential = "%s is an instance credential; it has no sign-in"
+	// S10.failed's <one line>, by how the sign-in ended: the exit code; exit 0 with auth status
+	// failing; the ten-minute bound; a child that could not start (its error).
+	textSignInExit     = "Claude Code exited %s"
+	textSignInStatus   = "Claude Code exited 0 but does not report a sign-in"
+	textSignInTimeout  = "Claude Code did not finish within 10 minutes"
+	textSignInNotStart = "Claude Code could not start (%s)"
+)
+
+// login-account's text is spawn.CheckLogin's, shared with credential login.
 
 // wrap folds text to width columns at spaces, paragraph by paragraph (a paragraph is a line of
 // text; a blank line is kept). A command set off by two spaces on each side, as 04 writes

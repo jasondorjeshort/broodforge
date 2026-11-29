@@ -201,6 +201,46 @@ credential or a channel or role it found, and never deletes or renames a channel
 Discord steps build their client from the stored token for one step and close it after; the
 scripted Discord never runs on a live root.
 
+## `setup login`
+
+The sign-in on a same-account root (`decisions/0027-setup-guided.md`, The sign-in on a same-account root;
+04's Step 12; P48). Drive. `broodforge setup login [<credential id>] [--print] [--guided]`, standalone
+(the default root applies), holding nothing: a client of the running bot. Guided only, a terminal or
+`--guided` with the answers on stdin one per line; off both `error: needs-input-login: run setup login at a
+terminal`; the end of stdin at a question is `needs-input-login`; `--json` is a usage error, as are
+`--print` without an id and `--print` with `--guided`. On another backend than `same-account` it prints
+`fix  login  held` and refuses `refused-login` (P25 adds the service form). With no bot `error:
+not-running`, nothing logged. A guided `setup` on a same-account root whose `start` printed `ok` goes on
+into it after `next`, Step 12 of 12. The walk: people ready already (a registration whose default
+credential is `usable`) one `S10.kept` line each, then `S10.ask` (default yes) or `S10.kept`'s question
+(default no); the person (nobody: `10a`, then `S10.noreg`; one: `S10.one`; several: `S10.who`, `r` reads
+the list again); that person's credentials that are `usable` or `needs-login` (none: `10b`, then
+`S10.nocred`; several: `S10.which`); a `needs-login` subscription whose directory `spawn.OwnsDir` does not
+find this account's is refused before anything starts, `error: login-account: <dir> belongs to another
+account; sign it in from that account` (an unreadable one names the OS error), as `credential login` is;
+otherwise it gets `10c`: `spawn.EngineLogin`,
+`<engine.path> auth login` with `CLAUDE_CONFIG_DIR` the credential's directory on three pipes, its output
+on stderr as it comes, `S10.code` after a line holding `https://` or 15 s, one line written to its stdin,
+ten minutes to its exit; exit 0 is confirmed by `auth status`'s exit code, then `credential.login` with
+`done`; a failure is `S10.failed`, Enter to try again; then the default (`register.set-default` when the
+default is not usable, `S10.default`; a usable other default kept, `S10.default-kept`) and `S10.done`. With
+an id it starts at that credential, no question; an instance credential's id (no user) is `error: bad-kind`.
+S10.done and S10.later name the lobby as the run's channels step found it in the guild, else the project
+id and the lobby id in the project file. Ctrl-C ends the sign-in's child and waits for it, `stopped`. Every wait takes `s` (`S10.later`, exit 0); a refusal by
+the bot is `S10.refused` and Enter reads the lists again; the bot gone is `S10.gone` and the client's
+`not-running` or `connection-lost`, exit 1. `--print <id>` runs nothing and prints `sh  <command>` and
+`powershell  <command>` as `credential login <id> --print` does. Observe. Records on stdout and appended to
+`<root>/data/setup.log`: `login  done|kept|skipped|refused  <credential id or ->  <user id or ->`; then
+`credential list` (`usable`), `register list` (the default), `audit --kind credential-login`. Never in
+the log or on stdout: the link, the code, the engine's output, a person's name or email. Reproduce. `go
+test ./internal/setup -run TestLogin` against a test root's bot serving the real register and credential
+handlers, the login stand-in (`internal/tools/loginstandin`) as `engine.path`, stdin a pipe the test
+writes between its own acts: each wait, `s` at each, `bad-code`, `standin-no-marker`, an `api-key`, a
+removed credential, another account's directory, an instance credential, Ctrl-C during the sign-in, a
+stand-in that prints no link (`S10.code` at 15 s on the run's clock), the bot closed, the guided run after
+`next` with the lobby renamed in the guild. Isolation. The stand-in signs nothing in;
+with the real engine the sign-in is a person's and an agent never runs it.
+
 ## `config export`, `config import`, `setup --from`
 
 Drive. `broodforge config export [--out <file>] (file)` writes the root's `config/` as one JSON

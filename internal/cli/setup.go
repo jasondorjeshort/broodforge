@@ -62,10 +62,61 @@ var setupCmd = Command{
 	Local: runSetup,
 }
 
+// setupLogin is `broodforge setup login [<credential id>] [--print] [--guided]`
+// (decisions/0027-setup-guided.md, The sign-in on a same-account root; 05-debug-interface-setup.md,
+// `setup login`): on a same-account root a client of the running bot that walks 04's Step 12, the
+// registration, the credential and the engine's own sign-in, guided only; records `login
+// done|kept|skipped|refused  <credential id or ->  <user id or ->`. On another backend `fix  login
+// held` until P25 adds its service form. Standalone like setup: the default root applies.
+var setupLogin = Command{
+	Name:  "setup login",
+	Class: ClassStandalone,
+	Flags: []Flag{
+		{Name: "print", Kind: FlagBool, Usage: "run nothing; print the sh and PowerShell forms of the credential's sign-in"},
+		{Name: "guided", Kind: FlagBool, Usage: "read the answers from stdin, terminal or not"},
+		{Name: "credential", Kind: FlagString, Value: "<credential id>"},
+	},
+	Local: runSetupLogin,
+}
+
 func init() {
-	commands = append(commands, &setupCmd)
+	commands = append(commands, &setupCmd, &setupLogin)
 	positionals[&setupCmd] = []string{"step"}
 	optional[&setupCmd] = true
+	positionals[&setupLogin] = []string{"credential"}
+	optional[&setupLogin] = true
+}
+
+func runSetupLogin(ctx context.Context, env *Env) error {
+	id, printOnly, guided := env.String("credential"), env.Bool("print"), env.Bool("guided")
+	switch {
+	case env.JSON:
+		return &usageError{"setup login: --json is not offered; the step is guided"}
+	case printOnly && guided:
+		return &usageError{"setup login: --print and --guided exclude each other"}
+	case printOnly && id == "":
+		return &usageError{"setup login: --print needs a <credential id>"}
+	}
+	tty, echoOff := false, func() func() { return nil }
+	if f, ok := env.Stdin.(*os.File); ok && f == os.Stdin {
+		tty, echoOff = setup.StdinTerminal()
+	}
+	se := setup.Env{Stdin: env.Stdin, Stdout: env.Out.w, Stderr: env.Stderr, TTY: tty, EchoOff: echoOff, LookupEnv: os.LookupEnv}
+	// Ctrl-C ends the step through its context: a prompt returns and the engine's sign-in, in a
+	// process group of its own, is ended (S0.stopped); a second Ctrl-C is the default one.
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
+	err := setup.Login(ctx, setup.LoginOptions{Root: env.Root, Credential: id, Print: printOnly, Guided: guided}, se)
+	if text := setup.AfterError(err); text != "" {
+		e := toWire(err)
+		fmt.Fprintf(env.Stderr, "error: %s: %s\n%s\n", e.Code, e.Message, text)
+		return &exitError{ExitFailure}
+	}
+	return err
 }
 
 func runSetup(ctx context.Context, env *Env) error {

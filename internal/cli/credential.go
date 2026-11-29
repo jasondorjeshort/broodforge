@@ -10,8 +10,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"strconv"
-	"strings"
 
 	"github.com/jasondorjeshort/broodforge/internal/config"
 	"github.com/jasondorjeshort/broodforge/internal/control"
@@ -398,8 +396,8 @@ func recordResult(rec credentials.Record, err error) (json.RawMessage, error) {
 // The host sign-in's own refusals (05-debug-interface-credentials.md, The host sign-in).
 const (
 	CodeLoginBackend     = "login-backend"
-	CodeLoginAccount     = "login-account"
-	CodeNoEngine         = "no-engine"
+	CodeLoginAccount     = spawn.CodeLoginAccount
+	CodeNoEngine         = spawn.CodeNoEngine
 	CodeLoginFailed      = "login-failed"
 	CodeLoginUnconfirmed = "login-unconfirmed"
 )
@@ -436,23 +434,12 @@ func runCredentialLogin(ctx context.Context, env *Env) error {
 	if b := c.Instance.Spawn.Backend; b != spawn.NameSameAccount {
 		return control.NewError(CodeLoginBackend, id+" is signed in by setup login on the "+b+" backend")
 	}
-	switch owned, err := ownsDir(dir); {
-	case err != nil:
-		var pe *os.PathError
-		if errors.As(err, &pe) {
-			err = pe.Err
-		}
-		// Windows' messages end in a full stop, which would sit before the semicolon.
-		return control.NewError(CodeLoginAccount, dir+": "+strings.TrimSuffix(control.OneLine(err.Error()), ".")+"; run setup login "+id)
-	case !owned:
-		return control.NewError(CodeLoginAccount, dir+" belongs to another account; run setup login "+id)
-	}
-	if fi, err := os.Stat(engine); engine == "" || err != nil || !fi.Mode().IsRegular() {
-		shown := engine
-		if shown == "" {
-			shown = "unset"
-		}
-		return control.NewError(CodeNoEngine, "engine.path is unset or not a file ("+shown+"); run setup engine")
+	// The directory this account's and the engine a file: the guard setup login shares.
+	var se *spawn.Error
+	if err := spawn.CheckLogin(dir, engine, ownsDir); errors.As(err, &se) {
+		return control.NewError(se.Code, se.Message)
+	} else if err != nil {
+		return err
 	}
 	// The child owns the terminal: a Ctrl-C reaches it, and this process catches its own and
 	// discards it while it waits (never signal.Ignore, which a child inherits on Unix).
@@ -464,21 +451,12 @@ func runCredentialLogin(ctx context.Context, env *Env) error {
 		return control.NewError(CodeLoginFailed, "the engine's sign-in could not start ("+control.OneLine(err.Error())+"); "+id+" is still "+rec.Status)
 	}
 	if code != 0 {
-		return control.NewError(CodeLoginFailed, "the engine's sign-in exited "+exitCodeText(code)+"; "+id+" is still "+rec.Status)
+		return control.NewError(CodeLoginFailed, "the engine's sign-in exited "+spawn.ExitCodeText(code)+"; "+id+" is still "+rec.Status)
 	}
 	if err := spawn.EngineLoginStatus(engine, dir); err != nil {
 		return control.NewError(CodeLoginUnconfirmed, "the engine exited 0 but reports no sign-in; "+id+" is still "+rec.Status)
 	}
 	return recordLogin(ctx, env, id, true)
-}
-
-// exitCodeText is an exit code as login-failed prints it: decimal, or above 255 in hex, the form
-// Windows' NTSTATUS codes are known by (0xC000013A, the console closed or Ctrl-C).
-func exitCodeText(code int) string {
-	if code > 255 {
-		return "0x" + strings.ToUpper(strconv.FormatUint(uint64(code), 16))
-	}
-	return strconv.Itoa(code)
 }
 
 // loginRecord is the credential's record: from the bot, or with fallback (--print) from the

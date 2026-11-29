@@ -1547,7 +1547,7 @@ func stepCheck(ctx context.Context, s *State) (Line, error) {
 
 // stepNext is the one closing line; under --check with a fix printed, what to run instead. It
 // says the bot is running after `ok  start`, or under --check after `skip  start  serving`.
-func stepNext(_ context.Context, s *State) (Line, error) {
+func stepNext(ctx context.Context, s *State) (Line, error) {
 	if s.check && len(s.fixed) > 0 {
 		if s.opt.DryRun {
 			// Interim wording, the owner's review pending.
@@ -1560,5 +1560,22 @@ func stepNext(_ context.Context, s *State) (Line, error) {
 	}
 	// The bot runs when the start step printed ok, whether a service or setup started it, or
 	// under --check found it serving.
-	return ok("next", nextText(s.started, HostCommand(s.root))), nil
+	l := ok("next", nextText(s.started, HostCommand(s.root)))
+	if s.started && !s.check && !s.alone && s.proseOn() && s.sameAccount() {
+		// A guided run on a same-account root goes on into the sign-in (decisions/
+		// 0027-setup-guided.md, The sign-in on a same-account root).
+		l.After = func() error { return s.login(ctx, "") }
+	}
+	return l, nil
+}
+
+// sameAccount reports whether the root's spawn backend is same-account (the template's when the
+// instance file names none).
+func (s *State) sameAccount() bool {
+	inst, err := s.instanceDoc()
+	if err != nil || inst == nil {
+		return false
+	}
+	b := inst.String("spawn", "backend")
+	return b == "" || b == config.BackendSameAccount
 }

@@ -374,7 +374,7 @@ func (s *State) after(err error) error {
 
 // stepNumbers are 04's step numbers by step name; a step without one counts as the one before.
 var stepNumbers = map[string]int{"root": 1, "config": 2, "key": 3, "engine": 4, "token": 5, "application": 5,
-	"guild": 6, "channels": 7, "role": 8, "git-credential": 9, "project": 9, "defaults": 9, "check": 10, "start": 11, "next": 11}
+	"guild": 6, "channels": 7, "role": 8, "git-credential": 9, "project": 9, "defaults": 9, "check": 10, "start": 11, "next": 11, "login": 12}
 
 func stepNumber(step string) int {
 	if n, ok := stepNumbers[step]; ok {

@@ -71,6 +71,9 @@ type State struct {
 	started   bool
 	botName   string
 	guildName string
+	// The lobby as the channels step settled it (name without the #, id), for Step 12's texts;
+	// "" when the step did not run against Discord in this run.
+	lobbyName, lobbyID string
 
 	// --from: the export, read before the root is resolved, and what its import wrote.
 	from     *config.ExportDoc

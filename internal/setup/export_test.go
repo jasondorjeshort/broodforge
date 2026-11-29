@@ -75,6 +75,43 @@ var Texts = map[string]string{
 	"S9.task-runs":     textStartTaskRuns,
 	"S9.failed":        textStartFailed,
 	"S9.job":           textStartJob,
+	// Step 12, the sign-in (login.go).
+	"S10.ask":               textLoginAsk,
+	"S10.ask-question":      textLoginAskQuestion,
+	"S10.register-head":     textRegisterHead,
+	"S10.register":          textRegister,
+	"S10.register-prompt":   textRegisterPrompt,
+	"S10.credential":        textCredential,
+	"S10.credential-prompt": textCredentialPrompt,
+	"S10.signin":            textSignin,
+	"S10.code":              textCode,
+	"S10.done":              textLoginDone,
+	"S10.later":             textLoginLater,
+	"S10.noreg":             textNoReg,
+	"S10.one":               textOne,
+	"S10.who-head":          textWhoHead,
+	"S10.who-prompt":        textWhoPrompt,
+	"S10.nocred":            textNoCred,
+	"S10.which-head":        textWhichHead,
+	"S10.which-prompt":      textWhichPrompt,
+	"S10.signedin":          textSignedIn,
+	"S10.failed":            textSignInFailed,
+	"S10.default":           textDefault,
+	"S10.default-kept":      textDefaultKept,
+	"S10.kept":              textKept,
+	"S10.kept-question":     textKeptQuestion,
+	"S10.refused":           textLoginRefused,
+	"S10.gone":              textLoginGone,
+	"S10.server-unknown":    textServerUnknown,
+	"S10.failed-exit":       textSignInExit,
+	"S10.failed-status":     textSignInStatus,
+}
+
+// SetOwnsDir replaces the sign-in's ownership check until restore.
+func SetOwnsDir(f func(dir string) (bool, error)) (restore func()) {
+	old := ownsDir
+	ownsDir = f
+	return func() { ownsDir = old }
 }
 
 // InstallPage is S6.missing's install page.

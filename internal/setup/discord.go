@@ -811,6 +811,14 @@ func stepChannels(ctx context.Context, s *State) (Line, error) {
 			sl.have, sl.set = c.ID, true
 		}
 	}
+	// The lobby's name and id as the step settled them, for Step 12's S10.done and S10.later: a
+	// channel found, kept or picked by its name in the guild, one made by the name it was made with.
+	if lobby.have != "" {
+		s.lobbyID, s.lobbyName = lobby.have, lobby.name
+		if c, ok := byID[lobby.have]; ok {
+			s.lobbyName = c.Name
+		}
+	}
 	for _, sl := range slots {
 		if sl.old == "" || !sl.set {
 			continue

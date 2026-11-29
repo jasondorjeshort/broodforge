@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -142,6 +143,59 @@ func OwnsDir(dir string) (bool, error) {
 		return false, nil
 	}
 	return ownsDir(dir, fi)
+}
+
+// The sign-in's refusals before anything starts, shared by `credential login <id>` and `setup
+// login` so the two say one thing.
+const (
+	CodeLoginAccount = "login-account" // the credential's directory is another account's
+	CodeNoEngine     = "no-engine"     // engine.path is unset or not a file
+)
+
+// loginAccountRoute ends login-account's message. A rewording of the approved credential login
+// text "run setup login <id>" (P48's review, 2026-11-28: neither command points at the other;
+// either works when run from the account that owns the directory), pending the owner's review.
+const loginAccountRoute = "sign it in from that account"
+
+// CheckLogin is the sign-in's guard, run before the engine starts: dir must belong to the
+// caller's account by owns (OwnsDir, or a test's stand-in), else login-account, naming the OS
+// error when dir cannot be read; enginePath must be a file, else no-engine. Both are a *Error.
+func CheckLogin(dir, enginePath string, owns func(string) (bool, error)) error {
+	shown := filepath.ToSlash(dir)
+	switch owned, err := owns(dir); {
+	case err != nil:
+		var pe *os.PathError
+		if errors.As(err, &pe) {
+			err = pe.Err
+		}
+		// Windows' messages end in a full stop, which would sit before the semicolon.
+		msg := strings.TrimSuffix(oneLine(err.Error()), ".")
+		return &Error{CodeLoginAccount, shown + ": " + msg + "; " + loginAccountRoute}
+	case !owned:
+		return &Error{CodeLoginAccount, shown + " belongs to another account; " + loginAccountRoute}
+	}
+	if fi, err := os.Stat(enginePath); enginePath == "" || err != nil || !fi.Mode().IsRegular() {
+		e := enginePath
+		if e == "" {
+			e = "unset"
+		}
+		return &Error{CodeNoEngine, "engine.path is unset or not a file (" + e + "); run setup engine"}
+	}
+	return nil
+}
+
+// oneLine is s on one line: its line ends as spaces.
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(strings.NewReplacer("\r", " ", "\n", " ").Replace(s)), " ")
+}
+
+// ExitCodeText is a sign-in's exit code as its failure prints it: decimal, or above 255 in hex,
+// the form Windows' NTSTATUS codes are known by (0xC000013A, the console closed or Ctrl-C).
+func ExitCodeText(code int) string {
+	if code > 255 {
+		return "0x" + strings.ToUpper(strconv.FormatUint(uint64(code), 16))
+	}
+	return strconv.Itoa(code)
 }
 
 // EngineLoginStatus runs `<enginePath> auth status` for configDir, bounded by thirty seconds,

@@ -232,7 +232,7 @@ func TestCredentialLogin(t *testing.T) {
 	code := cli.Run(r("credential", "login", sub2), strings.NewReader("good-code\n"), &out, &errb)
 	restore()
 	want(t, clitest.Result{Code: code, Stdout: out.String(), Stderr: errb.String()}, 1, "",
-		"error: login-account: "+dir2+" belongs to another account; run setup login "+sub2+"\n")
+		"error: login-account: "+dir2+" belongs to another account; sign it in from that account\n")
 	if _, err := os.Stat(envFile); err == nil {
 		t.Error("a refused sign-in started the engine")
 	}
@@ -322,7 +322,7 @@ func TestCredentialLoginMessages(t *testing.T) {
 	code := cli.Run([]string{"--root", root, "credential", "login", sub}, strings.NewReader(""), &out, &errb)
 	restore()
 	want(t, clitest.Result{Code: code, Stdout: out.String(), Stderr: errb.String()}, 1, "",
-		"error: login-account: "+dir+": Access is denied; run setup login "+sub+"\n")
+		"error: login-account: "+dir+": Access is denied; sign it in from that account\n")
 	for in, want := range map[int]string{0: "0", 1: "1", 255: "255", -1: "-1", 0xC000013A: "0xC000013A"} {
 		if got := cli.ExitCodeText(in); got != want {
 			t.Errorf("ExitCodeText(%d) = %q, want %q", in, got, want)

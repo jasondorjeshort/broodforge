@@ -55,9 +55,13 @@ bot writes the status); the id must be a subscription that is not removed (`bad-
 `removed`, `unknown-credential`); the root's `spawn.backend` must be `same-account` (`error: login-backend`,
 naming `setup login <id>`); the credential's directory, a link judged by the folder it reaches, must
 belong to the caller's account (`error:
-login-account: <dir> belongs to another account; run setup login <id>`: a service root is `same-account`
-too, with its bot under the `broodforge` account, and a sign-in from the owner's elevated shell would run
-the engine as him); `engine.path` must be a file (`error: no-engine`; `PATH` is never searched, ADR 0020).
+login-account: <dir> belongs to another account; sign it in from that account`, the guard `setup login`
+shares, `spawn.CheckLogin`: a service root is `same-account` too, with its bot under the `broodforge`
+account, and a sign-in from the owner's elevated shell would run the engine as him). On a root whose bot
+runs under the `broodforge` account the sign-in runs from that account, `setup login <id>` or `credential
+login <id>` in a shell started as it, where the check passes; P25's service form of `setup login` will
+later let the owner do it from their own account. `engine.path` must be a file (`error: no-engine`; `PATH` is
+never searched, ADR 0020).
 The child then owns the terminal: what it prints and asks is the engine's, a Ctrl-C reaches it (the command
 catches its own and discards it), and the command waits without a time limit. Exit 0 is confirmed by
 `<engine.path> auth status` on the same directory, read by its exit code alone (it names the account, so its
@@ -89,6 +93,10 @@ directory: that file shows which names reached the child (`CLAUDE_CONFIG_DIR`, a
 `CLAUDE_CODE_GIT_BASH_PATH` when the caller had it; no other `CLAUDE*` or `ANTHROPIC_*` name).
 Isolation. A scratch root with the stand-in signs nothing in anywhere. With the real engine the sign-in is
 a person's and is one more device on their subscription; an agent never runs it.
+The guided form, `setup login` (P48), walks the registration and the credential first and runs the same
+`auth login` on three pipes, the owner passing link and code for another person (ADR 0020, Amendments,
+2026-11-25); it records through the same `credential.login` with `done`: `05-debug-interface-setup.md`,
+`setup login`.
 
 ## The login relay (P51)
 

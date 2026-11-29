@@ -15,7 +15,8 @@ Updated: 2026-11-27 by main session (weekly meter reset to 12%; account jdorje)
 1. `runner`: check the live root answers and both old roots do not, then `rm -rf server-root try.key './~'`
    (always `'./~'`, never a bare `~`).
 2. P50, the /register fix and P51 pushed 2026-11-28; the owner approved their texts and P45's 2026-11-28.
-3. P46 and P47 built and reviewed (unpushed; P47's owner steps need a root with no task); P48, then P49 (the boot start, `docs/design/08-implementation-plan-setup-boot.md`).
+3. P46, P47, P48 built and reviewed (unpushed; P47's owner steps need a root with no task; P48's: `setup login`
+   on the live root); then P49 (the boot start, `docs/design/08-implementation-plan-setup-boot.md`).
    P49's brief: a service-start failure prints S0.failed, not S9.failed (dev-task writes no `serve.out.log`; P49's task
    does), so revisit; `status` carrying a pid would close start's last race. Triage (an ADR prediction due 2026-11-30). From 2026-11-07: the ADR 0029
    spike findings; P40 gaps; carry-back Sends (and the origin-check one); `auto` under the scrub; the renderer.
