@@ -52,7 +52,10 @@ the same script (the run skill, 2c). The script refuses `dev`, which keeps no ta
 beside it: `ok  start  Broodforge-dev-live  <address>` (`decisions/0027-setup-guided.md`, The start;
 a task this account cannot read is none, and the detached start is used). A `setup` on `dev`, or on
 any root the scripted Discord leaves `dry-run`, prints `skip  start  dry-run` and starts nothing:
-the run skill starts the development instance.
+the run skill starts the development instance. Once P49's first owner step has run on the live root,
+its always-up task is `setup boot`'s (`05-debug-interface-setup-boot.md`): the same name
+`Broodforge-<instance>`, running a copy of the binary with `serve --restart`, so `setup start` starts it
+as before; `scripts/dev-task.ps1` and the run skill's 2c give way to it in the commit after that step.
 
 Drive. Build (`CGO_ENABLED=0 go build -o bin/ ./cmd/broodforge`), `export
 BROODFORGE_ROOT="$LOCALAPPDATA/Broodforge/dev"` (and `unset BROODFORGE_KEY_FILE`: the override is

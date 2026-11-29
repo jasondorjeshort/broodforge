@@ -137,3 +137,38 @@ func TestStartServiceInstalled(t *testing.T) {
 		t.Errorf("the instance's task: %q %v", name, ok)
 	}
 }
+
+// TestPipeTextNonASCII: schtasks' piped /XML is single-byte text in the console's code page; a
+// path outside ASCII, decoded from that code page (850 here), reads back as the program
+// the definition names, so the read-back matches what was registered. ASCII and text with a byte
+// order mark pass as they are.
+func TestPipeTextNonASCII(t *testing.T) {
+	program := "D:/Caf\u00e9/Programs/Broodforge/t1/bin/broodforge.exe"
+	def := taskXML("t1", "C:/bf/root", program, "S-1-5-21-111-222-333-1001")
+	// The pipe's bytes: the definition in code page 850, where e-acute is 0x82, no byte order mark.
+	piped := []byte(strings.ReplaceAll(def, "\u00e9", "\x82"))
+	got, err := pipeText(piped, 850)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := parseTaskXML(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameRoot(taskProgram(d.Command), program) || d.Arguments != bootArgs("C:/bf/root") {
+		t.Errorf("read back %q %q, want %q", d.Command, d.Arguments, program)
+	}
+	// Taken as UTF-8, the same bytes do not read back as the program.
+	if d, err := parseTaskXML(piped); err == nil && sameRoot(taskProgram(d.Command), program) {
+		t.Errorf("the undecoded pipe read back as the program: the test proves nothing")
+	}
+	for _, b := range [][]byte{[]byte("<Task/>"), utf16File("<Task>\u00e9</Task>"), []byte("\xEF\xBB\xBF<Task>\u00e9</Task>")} {
+		if got, err := pipeText(b, 850); err != nil || string(got) != string(b) {
+			t.Errorf("pipeText(%q) = %q, %v", b, got, err)
+		}
+	}
+	// A console in UTF-8 (65001) decodes UTF-8 as it is.
+	if got, err := pipeText([]byte("Caf\u00e9"), 65001); err != nil || string(got) != "Caf\u00e9" {
+		t.Errorf("65001: %q, %v", got, err)
+	}
+}

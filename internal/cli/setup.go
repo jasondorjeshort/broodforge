@@ -25,7 +25,7 @@ import (
 // [--project <id>] [--guild <id>] [--channels yes|no] [--project-channel <id>] [--notice-channel
 // <id>] [--category <id>] [--ended-category <id>] [--create-role yes|no] [--role <name>]
 // [--role-id <id>] [--engine-path <path>] [--from <export>] [--discord live|dry-run] [--guided]
-// [--start yes|no] [--check] [--yes] [--wait <seconds>] [--json]` (ADR 0027; the companions decisions/0027-setup-commands.md and
+// [--boot yes|no] [--start yes|no] [--check] [--yes] [--wait <seconds>] [--json]` (ADR 0027; the companions decisions/0027-setup-commands.md and
 // 0027-setup-guided.md; 05-debug-interface-setup.md): one `ok`, `skip` or `fix`
 // line per step, exit 0, 1 (one stderr `error: <code>: ...` line) or 2. It is standalone: with
 // no --root and no BROODFORGE_ROOT the default root applies (05-cli-conventions.md, the
@@ -53,6 +53,7 @@ var setupCmd = Command{
 		{Name: "from", Kind: FlagString, Value: "<export>", Usage: "a config export to start from"},
 		{Name: "discord", Kind: FlagString, Default: "live", Value: "live|dry-run", Usage: "dry-run calls no Discord and writes the development placeholders"},
 		{Name: "guided", Kind: FlagBool, Usage: "print the guided texts and read the answers from stdin, terminal or not"},
+		{Name: "boot", Kind: FlagString, Value: "yes|no", Usage: "install the boot start (yes) or leave it (no); asked in a guided run"},
 		{Name: "start", Kind: FlagString, Default: "yes", Value: "yes|no", Usage: "start the bot in the background at the end on a live root"},
 		{Name: "check", Kind: FlagBool, Usage: "report every step; change, bind and poll nothing"},
 		{Name: "yes", Kind: FlagBool, Usage: "take every shown default; refuse where there is none"},
@@ -79,8 +80,27 @@ var setupLogin = Command{
 	Local: runSetupLogin,
 }
 
+// setupBoot is `broodforge setup boot [--by task|systemd|cron] [--elevate yes|no] [--status |
+// --remove | --print | --register]` (decisions/0027-setup-boot.md, The commands;
+// 05-debug-interface-setup-boot.md): the boot start of a live same-account root,
+// installed or replaced, the command itself being the yes; it binds nothing and starts nothing.
+// It needs --root as every command but setup does.
+var setupBoot = Command{
+	Name:  "setup boot",
+	Class: ClassFile,
+	Flags: []Flag{
+		{Name: "by", Kind: FlagString, Value: "task|systemd|cron", Usage: "the mechanism (default: the host's)"},
+		{Name: "elevate", Kind: FlagString, Default: "yes", Value: "yes|no", Usage: "raise the administrator prompt or sudo on a terminal"},
+		{Name: "status", Kind: FlagBool, Usage: "print the boot start, its copy, its log and status; change nothing"},
+		{Name: "remove", Kind: FlagBool, Usage: "unregister the boot start; stop nothing, keep the copy"},
+		{Name: "print", Kind: FlagBool, Usage: "print what would be registered and copied; register and copy nothing"},
+		{Name: "register", Kind: FlagBool, Usage: "the elevated half on Windows: register data/boot-task.xml after its checks"},
+	},
+	Local: runSetupBoot,
+}
+
 func init() {
-	commands = append(commands, &setupCmd, &setupLogin)
+	commands = append(commands, &setupCmd, &setupLogin, &setupBoot)
 	positionals[&setupCmd] = []string{"step"}
 	optional[&setupCmd] = true
 	positionals[&setupLogin] = []string{"credential"}
@@ -119,8 +139,64 @@ func runSetupLogin(ctx context.Context, env *Env) error {
 	return err
 }
 
+func runSetupBoot(ctx context.Context, env *Env) error {
+	n := 0
+	for _, f := range []string{"status", "remove", "print", "register"} {
+		if env.Bool(f) {
+			n++
+		}
+	}
+	if n > 1 {
+		return &usageError{"setup boot: --status, --remove, --print and --register exclude each other"}
+	}
+	switch v := env.String("by"); v {
+	case "", setup.MechTask, setup.MechSystemd, setup.MechCron:
+	default:
+		return &usageError{"setup boot: --by " + strconv.Quote(v) + ": want task, systemd or cron"}
+	}
+	if v := env.String("elevate"); v != "yes" && v != "no" {
+		return &usageError{"setup boot: --elevate " + strconv.Quote(v) + ": want yes or no"}
+	}
+	tty := false
+	if f, ok := env.Stdin.(*os.File); ok && f == os.Stdin {
+		tty, _ = setup.StdinTerminal()
+	}
+	se := setup.Env{Stdin: env.Stdin, Stdout: env.Out.w, Stderr: env.Stderr, TTY: tty, LookupEnv: os.LookupEnv, Boot: hostBoot()}
+	return setup.Boot(ctx, setup.BootOptions{Root: env.Root, By: env.String("by"), Elevate: env.String("elevate"),
+		Status: env.Bool("status"), Remove: env.Bool("remove"), Print: env.Bool("print"), Register: env.Bool("register"),
+		JSON: env.JSON}, se)
+}
+
+// hostBoot is the host's boot functions with status run in process.
+func hostBoot() *setup.BootHost {
+	b := setup.HostBoot()
+	b.Status = bootStatus
+	return b
+}
+
+// bootStatus is `status` on root, run in process: its lines, and whether a bot answers serving
+// (exit 0, not a setup's reply).
+func bootStatus(_ context.Context, root string) ([]string, bool) {
+	var out, errOut bytes.Buffer
+	code := Run([]string{"--root", root, "status"}, strings.NewReader(""), &out, &errOut)
+	var lines []string
+	serving := code == ExitOK
+	for _, b := range []*bytes.Buffer{&out, &errOut} {
+		sc := bufio.NewScanner(b)
+		for sc.Scan() {
+			if l := strings.TrimRight(sc.Text(), " "); l != "" {
+				lines = append(lines, l)
+				if strings.HasPrefix(l, "config: "+setup.StatusSetup) {
+					serving = false
+				}
+			}
+		}
+	}
+	return lines, serving
+}
+
 func runSetup(ctx context.Context, env *Env) error {
-	for _, f := range []string{"channels", "create-role", "start"} {
+	for _, f := range []string{"channels", "create-role", "start", "boot"} {
 		if v := env.String(f); v != "" && v != "yes" && v != "no" {
 			return &usageError{"setup: --" + f + " " + strconv.Quote(v) + ": want yes or no"}
 		}
@@ -160,14 +236,16 @@ func runSetup(ctx context.Context, env *Env) error {
 		CreateRole: env.String("create-role"), Role: env.String("role"), From: env.String("from"), DryRun: dryRun,
 		Guided: env.Bool("guided"), ProjectChannel: env.String("project-channel"), NoticeChannel: env.String("notice-channel"),
 		Category: env.String("category"), EndedCategory: env.String("ended-category"), RoleID: env.String("role-id"),
-		EnginePath: env.String("engine-path"), NoStart: env.String("start") == "no"}
+		EnginePath: env.String("engine-path"), NoStart: env.String("start") == "no", Boot: env.String("boot")}
 	// paths.install is written empty: the binary's parent directory, as the template says, never
 	// a checkout or temporary directory the binary happened to run from.
 	se := setup.Env{Stdin: env.Stdin, Stdout: env.Out.w, Stderr: env.Stderr, TTY: tty, EchoOff: echoOff,
 		LookupEnv: os.LookupEnv, LookPath: exec.LookPath, Checks: setupChecks, Discord: discord.NewSetupAPI,
 		// The start (decisions/0027-setup-guided.md, The start): the host's service, else a
 		// detached serve.
-		ServiceInstalled: setup.ServiceInstalled, ServiceStart: setup.ServiceStart, Start: spawn.StartDetached}
+		ServiceInstalled: setup.ServiceInstalled, ServiceStart: setup.ServiceStart, Start: spawn.StartDetached,
+		// The boot start (decisions/0027-setup-boot.md), the step before the start.
+		Boot: hostBoot()}
 	// The scripted Discord for the repro script and the Proof (05-debug-interface-setup.md):
 	// setup refuses it live-instance on a live root. --discord dry-run calls no Discord, so the
 	// script is not read (dry-run wins).

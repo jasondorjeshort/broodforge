@@ -135,8 +135,9 @@ enable-linger <user>` with the terminal attached, sudo asking in its own words; 
 starts at the account's login) and the line `sudo loginctl enable-linger <user>` is printed. `cron`: `crontab
 -l` read, any line ending `# broodforge-<instance>` dropped, `@reboot PATH="<that PATH>" <the action>
 >/dev/null 2>&1 # broodforge-<instance>` appended, written back through `crontab -`. A root or binary path
-holding `%`, `$`, `"`, a backslash or a line break is `refused-boot` naming the character; a `PATH` holding
-one is left out with a `warning:` line.
+holding `%`, `$`, `"`, a backtick, a backslash or a line break is `refused-boot` naming the character; a
+`PATH` holding one is left out with a `warning:` line. (2026-11-29, found in P49's review: the backtick
+added, a command substitution under `/bin/sh` inside the double quotes.)
 
 ## The commands
 

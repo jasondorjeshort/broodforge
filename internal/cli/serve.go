@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,17 +35,21 @@ import (
 	"github.com/jasondorjeshort/broodforge/internal/store"
 )
 
-// serveCmd is `broodforge serve [--discord live|dry-run]` (05-debug-interface.md, Bot
-// lifecycle): the bot in the foreground through 03's startup steps 1 to 8, then the control
-// socket until `stop`, SIGTERM or Ctrl-C. A failed step is `error: start-<step>: <reason>`,
-// exit 1. The socket answers `starting` from the probe on; it prints `serving  <socket>` once
-// the handlers are registered. Only dry-run is built: the
-// gateway (steps 9 and 10) is P12's, so live is refused at the start.
+// serveCmd is `broodforge serve [--discord live|dry-run] [--restart [--restart-delay <seconds>]]`
+// (05-debug-interface.md, Bot lifecycle): the bot in the foreground through 03's startup steps 1
+// to 8, then the control socket until `stop`, SIGTERM or Ctrl-C. A failed step is `error:
+// start-<step>: <reason>`, exit 1. The socket answers `starting` from the probe on; it prints
+// `serving  <socket>` once the handlers are registered. With --restart it does not serve: it is
+// the boot start's loop (serveloop.go; 05-debug-interface-setup-boot.md, `serve --restart`), which
+// runs serve as a child and restarts it.
 var serveCmd = Command{
 	Name:  "serve",
 	Class: ClassFile,
 	Flags: []Flag{
 		{Name: "discord", Kind: FlagString, Value: "live|dry-run", Usage: "override discord.mode for this run"},
+		{Name: "restart", Kind: FlagBool, Usage: "run serve as a child and restart it when it fails (the boot start's action)"},
+		{Name: "restart-delay", Kind: FlagInt, Default: strconv.Itoa(int(setup.RestartDelay / time.Second)), Value: "<seconds>",
+			Usage: "with --restart, the wait before a failed start is tried again"},
 	},
 	Columns: serveColumns,
 	Local:   runServe,
@@ -66,6 +71,10 @@ const (
 	stepReconcile   = "start-reconcile"
 	stepControl     = control.CodeStartControl
 )
+
+// engineChangedPrefix opens start-engine's refusal of a changed engine.version; serve --restart
+// matches it (engineRefusal) to lift the pin once.
+const engineChangedPrefix = "engine.version is "
 
 // defaultStopTimeout is how long shutdown waits for the running turns (03, Shutdown).
 const defaultStopTimeout = 30 * time.Second
@@ -123,7 +132,10 @@ func stepError(step string, err error) error {
 	return control.NewError(step, msg)
 }
 
-func runServe(_ context.Context, env *Env) error {
+func runServe(ctx context.Context, env *Env) error {
+	if env.Bool("restart") {
+		return runServeLoop(ctx, env)
+	}
 	b, err := startBot(env)
 	if err != nil {
 		return err
@@ -333,7 +345,7 @@ func startBot(env *Env) (*bot, error) {
 			return fail(stepEngine, spawnError(err))
 		}
 		if got != c.Instance.Engine.Version {
-			return fail(stepEngine, fmt.Errorf("engine.version is %s, %s --version says %s", c.Instance.Engine.Version, c.Instance.Engine.Path, got))
+			return fail(stepEngine, fmt.Errorf(engineChangedPrefix+"%s, %s --version says %s", c.Instance.Engine.Version, c.Instance.Engine.Path, got))
 		}
 	}
 

@@ -95,6 +95,7 @@ done
 grep -qx "ok  channels  dry-run 100 fake, 200 claude-code; fixtures $repo/fixtures/engine" "$tmp/out" || fail "no dry-run channels line"
 grep -qx 'ok  role  dry-run 10' "$tmp/out" || fail "no dry-run role line"
 grep -qx 'skip  start  dry-run' "$tmp/out" || fail "no skip  start  dry-run: the run skill starts this instance"
+grep -qx 'skip  boot  dry-run' "$tmp/out" || fail "no skip  boot  dry-run: the development instance keeps no boot start"
 grep -qx 'ok  next  the dry-run instance is ready: broodforge serve --discord dry-run starts it; a rerun with --discord live adds Discord' "$tmp/out" ||
 	fail "no dry-run closing line"
 grep -q 'discord check' "$tmp/out" && fail "a discord check line under dry-run"

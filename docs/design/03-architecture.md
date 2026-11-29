@@ -230,7 +230,7 @@ review fact pinned at the reviewer call's `defer`), its lock and its refusal cod
 
 | | Linux droplet | Windows PC |
 |---|---|---|
-| Bot (`broodforge serve`) | user `broodforge`, systemd unit with `KillMode=mixed` (ADR 0022) | account `broodforge`, Task Scheduler, run whether logged on or not |
+| Bot (`broodforge serve`) | user `broodforge`, systemd unit with `KillMode=mixed` (ADR 0022); a same-account root's boot start: the owner's user unit or crontab line running `serve --restart` | account `broodforge`, Task Scheduler, run whether logged on or not; a same-account root's boot start: the owner's own task `Broodforge-<instance>` running `serve --restart` (ADR 0027, Amendments 2026-11-27) |
 | Engine, hook, clone, bundle | user `broodforge-engine` through `sudo -n` and bwrap | the same `broodforge` account, `same-account` backend |
 | Nightly backup job | systemd timer as `broodforge` | Task Scheduler as `broodforge` |
 | Debug CLI | any shell as `broodforge` | an elevated PowerShell (reads and `stop`; writes through `setup`, relaunched as `broodforge`, ADR 0027); the owner's own account for scratch runs |
@@ -250,7 +250,8 @@ Signals and leftovers. The spawn backend starts every engine (the `sudo` child o
 terminal's Ctrl-C reaches the bot alone and the bot interrupts each turn through the backend; `KillMode=mixed` makes `systemctl stop`
 do the same (SIGTERM to the bot only, SIGKILL to the rest of the cgroup after `TimeoutStopSec`). After a bot crash, systemd kills the
 leftover engines with the unit; on Windows the bot sits in a kill-on-close job object and each engine in its own, so a crash or `stop`
-ends them (ADR 0023). The next start records those turns interrupted.
+ends them (ADR 0023). The next start records those turns interrupted. `serve --restart`, the boot start's loop, asks its bot to `stop` over
+the control address on SIGTERM or Ctrl-C and waits for it.
 
 Shutdown (`SIGTERM`, Ctrl-C, or `stop` over the control socket): stop accepting messages and clicks,
 interrupt every running turn through the spawn backend, end every relayed login (its child killed), mark every open session interrupted (R-17;

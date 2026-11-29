@@ -63,7 +63,7 @@ func nextText(running bool, host string) string {
 // backslash is eaten by bash; a line opening with a quoted path runs in PowerShell only after
 // `& `, which 04's S11.space says where such a line is printed on its own.
 func HostCommand(root string) string {
-	exe, err := os.Executable()
+	exe, err := executable()
 	if err != nil {
 		exe = "broodforge"
 	}
@@ -73,6 +73,9 @@ func HostCommand(root string) string {
 	}
 	return cmd
 }
+
+// executable is os.Executable; a test replaces it to print a path holding a space.
+var executable = os.Executable
 
 func quoteSpace(s string) string {
 	if strings.Contains(s, " ") {
@@ -97,6 +100,7 @@ func Steps() []Step {
 		{"project", stepProject},
 		{"defaults", stepDefaults},
 		{"check", stepCheck},
+		{"boot", stepBoot},
 		{"start", stepStart},
 		{"next", stepNext},
 	}

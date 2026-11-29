@@ -26,12 +26,18 @@ import (
 // the installed service when there is one, else as a detached `serve`, then waits for it to
 // answer. `setup start` runs it alone and binds nothing.
 
+// RestartDelay is serve --restart's default wait before a failed start is tried again
+// (decisions/0027-setup-boot.md, the loop). The start's first bound is that long: started through
+// a boot start whose loop is between restarts, the bot comes up by the loop's own hand within it
+// (the companion, What start sees).
+const RestartDelay = 60 * time.Second
+
 // The wait's pace and its two bounds: the bot's own start is bounded at more than a minute (the
-// gateway's open alone has 60 s), so 60 s to the first answer of any kind and, while `starting`
-// keeps answering and the child lives, 180 s overall.
+// gateway's open alone has 60 s), so 60 s to the first answer of any kind, never less than the
+// loop's delay, and, while `starting` keeps answering and the child lives, 180 s overall.
 const (
 	startPoll    = 200 * time.Millisecond
-	startFirst   = 60 * time.Second
+	startFirst   = RestartDelay
 	startOverall = 180 * time.Second
 	// startAsk bounds one status request (wall time, not the run's clock).
 	startAsk = 2 * time.Second
@@ -134,6 +140,11 @@ func codeOf(err error) string {
 
 // startService starts the installed service and waits.
 func (s *State) startService(ctx context.Context, step, addr, name string) (Line, error) {
+	logFile := serveLog(s.root)
+	var from int64
+	if st, err := os.Stat(filepath.FromSlash(logFile)); err == nil {
+		from = st.Size() // the loop appends: this start's lines come after
+	}
 	if err := s.env.ServiceStart(name); err != nil {
 		msg := strings.TrimSuffix(control.OneLine(err.Error()), ".") + "; start the task from an elevated shell"
 		return fix(step, msg), refused(step, msg)
@@ -143,8 +154,28 @@ func (s *State) startService(ctx context.Context, step, addr, name string) (Line
 		return Line{}, err
 	}
 	if w.failed != "" {
-		// The service's output is its own (the task's log), not data/serve.out.log.
-		return fix(step, w.failed), control.NewError(w.code, w.failed)
+		if !s.bootOwnLog(name) {
+			// Another form's output is its own (dev-task.ps1's serve-<stamp>.log), not
+			// data/serve.out.log.
+			return fix(step, w.failed), control.NewError(w.code, w.failed)
+		}
+		// The boot start's loop writes data/serve.out.log (decisions/0027-setup-boot.md): the
+		// failure reads as the detached start's, S9.failed naming the log.
+		why := w.failed
+		if line := errorLineAfter(logFile, from); line != "" {
+			why = line
+		}
+		msg := "the bot did not start: " + why + "; its output is " + logFile
+		l := fix(step, msg)
+		if s.proseOn() {
+			s.covered = true
+			l.After = func() error {
+				s.title(11)
+				s.sayWrapped(fmt.Sprintf(textStartFailed, strings.TrimSuffix(why, "."), logFile))
+				return nil
+			}
+		}
+		return l, control.NewError(w.code, msg)
 	}
 	s.started = true
 	l := ok(step, name+"  "+addr)
@@ -338,22 +369,32 @@ func askStatus(ctx context.Context, addr string) statusKind {
 // firstErrorLine is the first `error:` line the child wrote to the log after from, or, with
 // none, how it exited.
 func firstErrorLine(logFile string, from int64, exited error) string {
-	if b, err := os.ReadFile(filepath.FromSlash(logFile)); err == nil {
-		if from > int64(len(b)) {
-			from = 0 // the log was replaced
-		}
-		sc := bufio.NewScanner(bytes.NewReader(b[from:]))
-		for sc.Scan() {
-			if l := strings.TrimSpace(sc.Text()); strings.HasPrefix(l, "error:") {
-				return l
-			}
-		}
+	if l := errorLineAfter(logFile, from); l != "" {
+		return l
 	}
 	var ee *exec.ExitError
 	if errors.As(exited, &ee) {
 		return fmt.Sprintf(textStartExited, ee.ExitCode())
 	}
 	return control.OneLine(exited.Error())
+}
+
+// errorLineAfter is the first `error:` line written to the log after from, "" for none.
+func errorLineAfter(logFile string, from int64) string {
+	b, err := os.ReadFile(filepath.FromSlash(logFile))
+	if err != nil {
+		return ""
+	}
+	if from > int64(len(b)) {
+		from = 0 // the log was replaced
+	}
+	sc := bufio.NewScanner(bytes.NewReader(b[from:]))
+	for sc.Scan() {
+		if l := strings.TrimSpace(sc.Text()); strings.HasPrefix(l, "error:") {
+			return l
+		}
+	}
+	return ""
 }
 
 // liveNames learns the bot's and the server's names for S9.live when the run has not: one

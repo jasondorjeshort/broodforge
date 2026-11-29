@@ -5,8 +5,8 @@ package setup
 import "strings"
 
 // The guided run's texts (docs/design/04-ux-setup.md, 04-ux-setup-start-and-sign-in.md; 04
-// below), every text of those files but step 11's boot question (P49), each constant commented with its 04
-// id and status as 04 marks it. A string 04 does not give is marked `not 04:`. A fenced block of
+// below), every text of those files, each constant commented with its 04 id and status as 04
+// marks it. A string 04 does not give is marked `not 04:`. A fenced block of
 // 04 is kept here as 04 wraps it; a text 04 gives in a table or a sentence is one paragraph,
 // wrapped to 78 columns when printed (wrap). A `<...>` value of 04 is a %s or %d here, filled in
 // the order 04 names them. The owner's earlier prompts (decisions/0027-setup-commands.md, The
@@ -155,7 +155,7 @@ to look again. Or type the full path of the claude program:`
 
 // not 04: S6.missing's form when only a given path was judged (--engine-path, or a line typed
 // at S6.missing), so no search is claimed; Enter judges that path again. The coder's wording
-// (P46), pending the owner's review. The path, the install page.
+// (P46), approved 2026-11-28. The path, the install page.
 const textEngineMissingGiven = `Claude Code was not found at %s.
 Install it with the native installer from %s, then press Enter
 to look again. Or type the full path of the claude program:`
@@ -166,7 +166,7 @@ const installPage = "https://code.claude.com/docs/en/setup"
 
 // not 04: S6.refused's <the check's reason>, one short phrase per spawn.EnginePath reason code,
 // and for a program whose --version failed; the record line keeps the check's full text. The
-// coder's wording (P46), pending the owner's review.
+// coder's wording (P46), approved 2026-11-28.
 const (
 	textReasonUnset       = "no path is given"
 	textReasonNotAbsolute = "it is not a full path"
@@ -456,7 +456,7 @@ start it again from a window you keep open.`
 	textStartJob = "this window's job holds the bot; closing the window may end it"
 )
 
-// not 04: the coder's wording (P47), pending the owner's review.
+// not 04: the coder's wording (P47), approved 2026-11-28.
 const (
 	// S9.live's first paragraph when the run could not learn the bot's or the server's name.
 	textStartLiveUnnamed = "The bot is live: it shows online in Discord."
@@ -467,6 +467,106 @@ const (
 	textStartStillStarting = "still starting at %s after %d s"
 	// Added to a bound's reason when the child could not be ended after it: its pid.
 	textStartNotEnded = "; it could not be ended, pid %d"
+)
+
+// Step 11, the boot start (boot.go): S11.*, each approved 2026-11-27. A fenced block of 04 is
+// kept as 04 wraps it; one holding a value that moves its breaks is split into its paragraphs
+// (wrapped when printed) and its indented lines.
+const (
+	// S11.ask, then its question (default no).
+	textBootAsk = `The bot can also start by itself whenever this computer starts, before
+anyone logs in, and start again if it stops with an error.
+`
+	textBootQuestion = "Start the bot when this computer starts? [y/N]:"
+	// S11.on, after the ok  boot record: its first paragraph (what, the install folder), its
+	// commands (the host command twice), its last paragraph (the host command).
+	textBootOn         = "The bot will start with this computer, as %s. It runs its own copy of the program, kept in %s."
+	textBootOnCommands = "  How it is doing:  %s setup boot --status\n  Turn this off:    %s setup boot --remove"
+	textBootOnUpdate   = "After you update Broodforge, run  %s setup boot  again, then stop the bot and start it."
+	// S11.on's <what>, by mechanism: the instance.
+	textBootWhatTask    = "the task Broodforge-%s in Task Scheduler"
+	textBootWhatSystemd = "the systemd unit broodforge-%s.service"
+	textBootWhatCron    = "an @reboot line in your crontab"
+	// S11.refused: its paragraph, then its line (the host command).
+	textBootRefused = `Not set up: adding the task needs an administrator, and Windows did not
+give the permission. To do it later, open a terminal with "Run as
+administrator" and run:`
+	textBootRefusedLine = "  %s setup boot --register"
+	// S11.linger: its paragraph (the user), then its line (the user).
+	textBootLinger     = "For now the bot will start when %s logs in, not when this computer starts. To have it start with the computer, an administrator runs once:"
+	textBootLingerLine = "  sudo loginctl enable-linger %s"
+	// S11.uac: Windows, after a yes, before the prompt the setup raises.
+	textBootUAC = `Windows now asks for an administrator's permission to let broodforge.exe make changes to this computer, or for an administrator's password if your account is not one: adding a task that runs at startup needs it. Click "Yes".`
+	// S11.space: after S11.refused's line, when the program's path holds a space.
+	textBootSpace = "In PowerShell, type & and a space before that line."
+	// S11.sudo: Linux, after a yes, before sudo asks in its own words.
+	textBootSudo = "Starting before anyone logs in needs an administrator once. sudo may ask for your password now."
+	// S11.refreshed: the install folder.
+	textBootRefreshed = "The copy the bot starts from, in %s, was updated to this version."
+	// S11.nouser: the user twice, the host command.
+	textBootNoUser = "systemd does not answer for %s in this terminal (a su or sudo shell has no session of its own). Log in as %s and run:  %s setup boot"
+	// S11.none.
+	textBootNone = "This computer has neither systemd nor cron, so the setup cannot make the bot start with it."
+	// S11.other: the name, that root, the host command on that root.
+	textBootOther = "%s already starts the bot of another root, %s. Remove it there first:  %s setup boot --remove"
+	// S11.failed: the one line, the host command.
+	textBootFailed = "The bot could not be set up to start with this computer: %s. To try again later, run  %s setup boot"
+	// S11.notrunning: the host command.
+	textBootNotRunning = "It is not running yet. Start it now:  %s setup start"
+	// S11.handover: what, the host command twice.
+	textBootHandover = "The bot that is running now keeps running as it is. From the next restart of this computer, %s starts it. To hand it over now, run  %s stop  and then  %s setup start"
+	// S11.removed: the host command.
+	textBootRemoved = "The bot no longer starts with this computer. A bot that is running now keeps running until you stop it:  %s stop"
+)
+
+// The boot records' details as the companion words them (decisions/0027-setup-boot.md).
+const (
+	textBootNotPerson     = "%s cannot hold a boot start"
+	textBootNoShare       = "%s/share is missing"
+	textBootMissing       = "%s is missing"
+	textBootNeither       = "neither systemd nor cron is here"
+	textBootNoUserRecord  = "systemd does not answer for %s in this shell"
+	textBootNeedsAdmin    = "needs an administrator: %s"
+	textBootOtherRecord   = "%s starts %s; remove it there first"
+	textBootRemovedRecord = "removed %s  kept %s"
+	textBootLingerOff     = "linger is off for %s: %s"
+)
+
+// not 04: the coder's wording (P49), pending the owner's review. The boot records' details the
+// companion does not word.
+const (
+	// The account could not be read: the error.
+	recordBootAccount = "the account running setup cannot be read: %s"
+	// <install> could not be found: the error.
+	recordBootInstall = "the folder for the copy cannot be found: %s"
+	// This binary's path could not be read: the error.
+	recordBootExe = "this program's own path cannot be read: %s"
+	// A file could not be written: its path, the error.
+	recordBootCopy = "cannot write %s: %s"
+	// A Linux form refusing a path: the path, the character, the mechanism.
+	textBootChar = "%s holds %s, which the %s form cannot carry"
+	// The warning when the PATH is left out: the character, the mechanism.
+	textBootPathLeft = "the PATH holds %s, which the %s form cannot carry; it is left out"
+	// --register: data/boot-task.xml missing (its path), not a task definition (its path), owned
+	// by another (the path, its owner's SID, the principal's), an owner that cannot be read (the
+	// path, the error), the command not the install's (the command, the one expected), the file
+	// not the definition setup makes (its path).
+	textBootNoFile       = "%s is missing; run setup boot first"
+	textBootNotDef       = "%s is not a task definition"
+	textBootOwner        = "%s is owned by %s, not by %s"
+	textBootOwnerUnknown = "the owner of %s cannot be read: %s"
+	textBootCommand      = "the command %s is not %s"
+	textBootEdited       = "%s is not the definition setup makes for this root"
+	// --check: P23's Broodforge naming this root too (the name), a unit not enabled (the name).
+	textBootTwice      = "%s and Broodforge both start this root; remove one of them"
+	textBootNotEnabled = "%s is not enabled"
+	// --status: no bot answers.
+	textBootNoAnswer = "no bot answers"
+	// The warning when a run cannot refresh the copy of a registered boot start: the reason.
+	textBootNotRefreshed = "the copy is not refreshed: %s"
+	// --register: the checked definition cannot be put where only administrators can change it:
+	// the error.
+	textBootNoPrivate = "cannot hand schtasks.exe the checked definition: %s"
 )
 
 // Step 12, the sign-in on a same-account root: S10.*, each approved 2026-11-25 as written but
@@ -554,7 +654,7 @@ is running:
 	textLoginGone = "The bot stopped answering, so this step cannot go on. Start it with  %s setup start  and then run  %s setup login"
 )
 
-// not 04: the coder's wording (P48), pending the owner's review.
+// not 04: the coder's wording (P48), approved 2026-11-28.
 const (
 	// S10.register's <server name> when the run has not learned it (setup login alone asks
 	// Discord nothing).

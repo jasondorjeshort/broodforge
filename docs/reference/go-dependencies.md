@@ -1,5 +1,5 @@
 ---
-verified: 2026-11-02
+verified: 2026-11-28
 source: observed (go.mod, go mod graph, and the LICENSE file of each module in the module cache)
 ---
 
@@ -24,8 +24,9 @@ through `GOPROXY` and the checksum database).
 | `golang.org/x/sys` | v0.49.0 | BSD-3-Clause | `spawn`, `control`, `setup` |
 
 `control`, `spawn` and `setup` import `golang.org/x/sys/windows` (Windows build only; `go mod tidy`
-counts every platform, so the module stays pinned), and `setup` also `golang.org/x/sys/unix` (Linux
-build only) for the terminal's echo during a hidden answer; `store` imports `zombiezen.com/go/sqlite`
+counts every platform, so the module stays pinned), `setup` also `golang.org/x/sys/windows/registry`
+(Windows build only, the profile folder the boot start's copy goes under) and `golang.org/x/sys/unix`
+(Linux build only) for the terminal's echo during a hidden answer; `store` imports `zombiezen.com/go/sqlite`
 and its `sqlitex`, and no other package does; `discord` imports disgo's `discord` (the message,
 component, interaction and permission types), `gateway` and `rest` packages and the snowflake
 id type, and no other package does. It does not import disgo's `bot` package or its root,

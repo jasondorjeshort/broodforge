@@ -154,7 +154,7 @@ const (
 
 // loginAccountRoute ends login-account's message. A rewording of the approved credential login
 // text "run setup login <id>" (P48's review, 2026-11-28: neither command points at the other;
-// either works when run from the account that owns the directory), pending the owner's review.
+// either works when run from the account that owns the directory), approved 2026-11-28.
 const loginAccountRoute = "sign it in from that account"
 
 // CheckLogin is the sign-in's guard, run before the engine starts: dir must belong to the

@@ -135,6 +135,12 @@ type Options struct {
 	// NoStart is --start no (decisions/0027-setup-guided.md, The start): the start step starts
 	// nothing, for scripts; next then says nothing is running.
 	NoStart bool
+	// Boot is --boot yes|no (decisions/0027-setup-boot.md, The commands): yes installs or
+	// replaces, no touches nothing, "" asks in a guided run while none is registered.
+	Boot string
+	// BootBy and BootElevate are setup boot's --by and --elevate.
+	BootBy      string
+	BootElevate string
 }
 
 // Echo is one line of a command the check step runs in process (config check, spawn
@@ -203,6 +209,8 @@ type Env struct {
 	// the host's own (%ProgramData%\Broodforge\engine\claude.exe, /opt/broodforge/engine/claude),
 	// which a test replaces so a pinned engine on its host is never run.
 	PinnedEngine func() string
+	// Boot is the host's functions for the boot start (boot.go); nil is `skip  boot  no host`.
+	Boot *BootHost
 }
 
 // pollEvery is how often a waiting fix is tried again.
@@ -298,8 +306,8 @@ func (s *State) runAll(ctx context.Context, steps []Step) error {
 		}
 	}
 	// `setup start` is exempt from the bind: it probes the address itself and writes nothing but
-	// its log (stepStart).
-	if !s.check && o.Step != "start" {
+	// its log (stepStart); so is the step boot alone, which runs beside a bot or a setup.
+	if !s.check && o.Step != "start" && o.Step != "boot" {
 		// The root's configured name may differ from --instance: a bot under that name owns
 		// the files setup would write.
 		if c := s.configured; c != "" && c != s.instance {
@@ -374,7 +382,7 @@ func (s *State) after(err error) error {
 
 // stepNumbers are 04's step numbers by step name; a step without one counts as the one before.
 var stepNumbers = map[string]int{"root": 1, "config": 2, "key": 3, "engine": 4, "token": 5, "application": 5,
-	"guild": 6, "channels": 7, "role": 8, "git-credential": 9, "project": 9, "defaults": 9, "check": 10, "start": 11, "next": 11, "login": 12}
+	"guild": 6, "channels": 7, "role": 8, "git-credential": 9, "project": 9, "defaults": 9, "check": 10, "boot": 11, "start": 11, "next": 11, "login": 12}
 
 func stepNumber(step string) int {
 	if n, ok := stepNumbers[step]; ok {

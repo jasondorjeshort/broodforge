@@ -97,8 +97,9 @@ git -C "$repo" branch --list 'broodforge/*' | grep -q . && fail "the push check 
 grep -q '^skip  git-credential  deferred' "$work/out" || fail "git-credential is not deferred"
 # The scripted Discord leaves the root dry-run, so the start step starts no bot.
 grep -qx 'skip  start  dry-run' "$work/out" || fail "no skip  start  dry-run"
+grep -qx 'skip  boot  dry-run' "$work/out" || fail "no skip  boot  dry-run"
 grep -q "^ok  engine  .*/stub/claude[^/]*  2\.1\.296$" "$work/out" || fail "the engine is not the stand-in"
-bad=$(grep -v -E '^(ok  |fix  (guild|role)  |skip  git-credential  |skip  start  dry-run$)' "$work/out" || true)
+bad=$(grep -v -E '^(ok  |fix  (guild|role)  |skip  git-credential  |skip  (boot|start)  dry-run$)' "$work/out" || true)
 [ -z "$bad" ] || fail "the fresh run printed: $bad"
 grep -q "$token" "$work/out" "$work/err" "$r1/config/instance.json" "$r1/credentials/store.json" && fail "the token is in the clear"
 # No secret in any file under the root, the log included, nor the key on stderr (its one print is

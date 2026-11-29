@@ -9,9 +9,9 @@ rule per key, the refusal table and the owner's texts are there and are not repe
 Drive. `broodforge setup [<step>] [--root <path>] [--instance <name>] [--repo <url>] [--project
 <id>] [--guild <id>] [--channels yes|no] [--project-channel <id>] [--notice-channel <id>] [--category
 <id>] [--ended-category <id>] [--create-role yes|no] [--role <name>] [--role-id <id>] [--engine-path <path>] [--from <export>]
-[--discord live|dry-run] [--guided] [--start yes|no] [--check] [--yes] [--wait <seconds>] [--json]` runs the steps in the companion's order (`root`,
+[--discord live|dry-run] [--guided] [--boot yes|no] [--start yes|no] [--check] [--yes] [--wait <seconds>] [--json]` runs the steps in the companion's order (`root`,
 `config`, `key`, `engine`, `token`, `application`, `guild`, `channels`, `role`, `git-credential`,
-`project`, `defaults`, `check`, `start`, `next`), one line each: `ok  <step>  <detail>`, `skip  <step>
+`project`, `defaults`, `check`, `boot`, `start`, `next`; `boot` is `setup boot`'s, `05-debug-interface-setup-boot.md`), one line each: `ok  <step>  <detail>`, `skip  <step>
 <already>` or `fix  <step>  <what the owner does>`; `--json` one object each,
 `{"result":"ok|skip|fix","step":"<step>","detail":"<text>"}`, the `key` step's object adding
 `"key"` and `"path"`, the one print. Every prompt has a flag; `--yes` takes every shown default and
@@ -113,12 +113,14 @@ path, which PowerShell runs only after `& ` (04's `S11.space` says so under such
 The start (`decisions/0027-setup-guided.md`, The start; P47): on a root whose `discord.mode` is `live`
 the `start` step releases the control address, then starts the installed service (Windows: the task
 `Broodforge-<instance>` or `Broodforge` whose action names this root, read with `schtasks.exe /Query
-/TN <name> /XML` and started with `/Run`; Linux: none yet), `ok  start  <task>  <address>`, or else a
+/TN <name> /XML` and started with `/Run`; Linux: `setup boot`'s user unit, `systemctl --user start`, or its
+crontab line's action started detached), `ok  start  <task>  <address>`, or else a
 detached `<this binary> --root <root> serve`, `ok  start  serving  <address>  pid <n>  <log>` (the log
 is `<root>/data/serve.out.log`), and waits on `status` every 200 ms: 60 s to a first answer, 180 s overall while it
 answers `starting` and the child lives. A child that exits is `fix  start  the bot did not start:
 <the log's first error: line>; its output is <log>` and `refused-start`; a bound passing kills
-the detached child, waits for its exit and is `timeout-start` (a service's bot is left alone); a task the host will not run is `fix  start  <its line>; start the task from an
+the detached child, waits for its exit and is `timeout-start` (a service's bot is left alone; through a boot
+start of `setup boot`'s form, whose loop writes the same log, the record reads as the detached one's); a task the host will not run is `fix  start  <its line>; start the task from an
 elevated shell`. A breakaway the window's job refused adds `warning: this window's job holds the bot;
 closing the window may end it` on stderr. `skip  start` otherwise: `dry-run` (the flag, or a root not
 `live`, as the scripted Discord leaves it), `--start no`, `no starter` (a test's Env), under `--check`
@@ -189,7 +191,8 @@ clock: a child that exits, none answering at 60 s, `starting` for 65 s then `ok`
 the host refusing the task; the task's XML as a pipe gives it and as UTF-16) and `go test
 ./internal/spawn -run TestStartDetached` (the child outlives its starter, its exit arrives on the
 channel, its own child shares its hidden console). No test starts a bot through `setup`; the
-scripted runs (`tests/repro/setup.sh`, `dev-instance.sh`) stay `dry-run` and print `skip  start  dry-run`.
+scripted runs (`tests/repro/setup.sh`, `dev-instance.sh`) stay `dry-run` and print `skip  boot  dry-run` and
+`skip  start  dry-run`.
 
 Isolation. No line prints a secret: the key once, in the `key` step's line, never again; the bot
 token and the git credential are read hidden or from stdin and stored by id. One secret per

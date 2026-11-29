@@ -71,6 +71,8 @@ type State struct {
 	started   bool
 	botName   string
 	guildName string
+	// bootAlone: `setup boot` alone, whose S11.on is followed by S11.notrunning or S11.handover.
+	bootAlone bool
 	// The lobby as the channels step settled it (name without the #, id), for Step 12's texts;
 	// "" when the step did not run against Discord in this run.
 	lobbyName, lobbyID string

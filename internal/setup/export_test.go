@@ -119,3 +119,54 @@ const InstallPage = installPage
 
 // Wrap is wrap.
 var Wrap = wrap
+
+// The boot start's texts (boot.go), by 04 id.
+var BootTexts = map[string]string{
+	"S11.ask":          textBootAsk,
+	"S11.question":     textBootQuestion,
+	"S11.on":           textBootOn,
+	"S11.on-commands":  textBootOnCommands,
+	"S11.on-update":    textBootOnUpdate,
+	"S11.refused":      textBootRefused,
+	"S11.refused-line": textBootRefusedLine,
+	"S11.linger":       textBootLinger,
+	"S11.linger-line":  textBootLingerLine,
+	"S11.uac":          textBootUAC,
+	"S11.space":        textBootSpace,
+	"S11.sudo":         textBootSudo,
+	"S11.refreshed":    textBootRefreshed,
+	"S11.nouser":       textBootNoUser,
+	"S11.none":         textBootNone,
+	"S11.other":        textBootOther,
+	"S11.failed":       textBootFailed,
+	"S11.notrunning":   textBootNotRunning,
+	"S11.handover":     textBootHandover,
+	"S11.removed":      textBootRemoved,
+	"what-task":        textBootWhatTask,
+	"what-systemd":     textBootWhatSystemd,
+	"what-cron":        textBootWhatCron,
+}
+
+// The boot start's pure definitions.
+var (
+	TaskXML     = taskXML
+	SystemdUnit = systemdUnit
+	CronLine    = cronLine
+	CronEdit    = cronEdit
+	UTF16File   = utf16File
+	PersonSID   = personSID
+)
+
+// SetBootRename replaces the copy's rename until restore.
+func SetBootRename(f func(from, to string) error) (restore func()) {
+	old := bootRename
+	bootRename = f
+	return func() { bootRename = old }
+}
+
+// SetExecutable replaces the binary's path HostCommand prints until restore.
+func SetExecutable(f func() (string, error)) (restore func()) {
+	old := executable
+	executable = f
+	return func() { executable = old }
+}

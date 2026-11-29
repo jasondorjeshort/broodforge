@@ -200,7 +200,7 @@ func TestSteps(t *testing.T) {
 	for _, s := range discordSteps {
 		want = append(want, "skip "+s)
 	}
-	want = append(want, "skip git-credential", "ok project", "ok defaults", "ok check", "ok check", "ok check", "skip start", "ok next")
+	want = append(want, "skip git-credential", "ok project", "ok defaults", "ok check", "ok check", "ok check", "skip boot", "skip start", "ok next")
 	if got := results(out); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("lines:\n%s\nwant %v", out, want)
 	}
@@ -775,12 +775,12 @@ func TestDryRun(t *testing.T) {
 		t.Fatalf("setup --discord dry-run refused %s:\n%s", c, out)
 	}
 	want := []string{"ok root", "ok config", "ok key", "ok engine", "skip token", "skip application", "skip guild",
-		"ok channels", "ok role", "skip git-credential", "ok project", "ok defaults", "ok check", "ok check", "ok check", "skip start", "ok next"}
+		"ok channels", "ok role", "skip git-credential", "ok project", "ok defaults", "ok check", "ok check", "ok check", "skip boot", "skip start", "ok next"}
 	if got := results(out); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("lines:\n%s\nwant %v", out, want)
 	}
 	fixtures := filepath.ToSlash(filepath.Join(f.dir, "fixtures", "engine"))
-	for _, w := range []string{"skip  token  dry-run", "skip  application  dry-run", "skip  guild  dry-run",
+	for _, w := range []string{"skip  token  dry-run", "skip  application  dry-run", "skip  guild  dry-run", "skip  boot  dry-run",
 		"ok  engine  " + f.engine + "  2.1.296",
 		"ok  channels  dry-run 100 fake, 200 claude-code; fixtures " + fixtures, "ok  role  dry-run 10",
 		"ok  next  the dry-run instance is ready: broodforge serve --discord dry-run starts it; a rerun with --discord live adds Discord"} {

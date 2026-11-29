@@ -1,0 +1,13 @@
+[Unit]
+Description=Broodforge instance t1, root /srv/bf/root
+
+[Service]
+Type=simple
+ExecStart="/opt/bf/install/bin/broodforge" --root "/srv/bf/root" serve --restart
+Environment="PATH=/usr/local/bin:/usr/bin:/bin"
+KillMode=mixed
+TimeoutStopSec=45
+Restart=no
+
+[Install]
+WantedBy=default.target
