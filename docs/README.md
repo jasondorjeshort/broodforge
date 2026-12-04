@@ -5,7 +5,7 @@ Read the index of a directory before its files. Nothing here is loaded automatic
 
 | Path | What lives there | Loaded |
 |---|---|---|
-| `HANDOFF.md` | Now, Next, Waiting on user, Open findings; in the split shape, the map of `@handoff/<stream>.md` lines (`handoff` skill, `split.md`). Coordinator state, 40-line cap. | every session and subagent, via `CLAUDE.md` |
+| `HANDOFF.md` | Now, Next, Waiting on user, Open findings; in the split shape, the map: one generated line per `handoff/<stream>.md`, which it points to and does not load (`handoff` skill, `split.md`). Coordinator state, 40-line guideline. | every session and subagent, via `CLAUDE.md`; a stream file on demand |
 | `ideas/` | One dated file per improvement nobody is working on, each anchored to code; triaged into `Plan:`, `Question:` or `Waits:`; deleted when built. | on demand; start at `ideas/README.md` |
 | `operator/` | One dated file per step only the owner can take (accounts, keys, elevation); deleted when done. | on demand; start at `operator/README.md` |
 | `design/` | What we build and why: `00`-`06` design docs, `proposals/`, `decisions/` (ADRs). | on demand; start at `design/README.md` |
@@ -26,5 +26,5 @@ Where does a new piece of text go? Ask in this order:
    decided: an `ideas/` file (`triage` skill writes its block). A step only the owner can take:
    an `operator/` file, in the commit that needs it.
 
-Conventions (caps, frontmatter, indexes) are enforced by `.claude/rules/docs.md`, which loads
+Conventions (size guidelines, frontmatter, indexes) are enforced by `.claude/rules/docs.md`, which loads
 automatically when a file under `docs/` is read or edited, and by the `pusher` before every push.

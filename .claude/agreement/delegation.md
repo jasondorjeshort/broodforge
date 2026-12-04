@@ -12,3 +12,5 @@ An agent that meets a missing tool stops and reports it as a gap to install; it 
 weaker command for a documented check, and never a per-command `PATH` prefix or other one-off
 workaround for a tool that should be installed or on the user `PATH` for good. The coordinator briefs a runner to install the tool, or to
 put its directory on the user `PATH` for good.
+
+A wave is the batch of changes the coordinator launches together.

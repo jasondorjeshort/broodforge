@@ -6,13 +6,14 @@ description: Rewrite docs/HANDOFF.md so the next session can resume without aski
 # Handoff
 
 `docs/HANDOFF.md` is imported into every session and every subagent by `CLAUDE.md`, so it is the
-one file that is guaranteed to be read. It is rewritten, not appended. Hard cap 40 lines; the
-pusher refuses a push above it. A project whose `docs/handoff/` directory exists is in the split
-shape: `split.md` beside this file replaces steps 2 and 4 and the first rule below; the rest holds.
+one file that is guaranteed to be read. It is rewritten, not appended. Guideline 40 lines; the
+post-edit hook and the pusher warn above it, nothing refuses. A project whose `docs/handoff/` directory exists is in the split
+shape: `split.md` beside this file replaces step 2 and the first rule below; the rest holds.
 
 ## Steps
 
-1. Gather: `git status -sb`, `git log --oneline -8`,
+1. When the usage gate denied a launch, read `hold.md` beside this file first: what follows the
+   handoff depends on the meter, and one row says to report before anything else. Gather: `git status -sb`, `git log --oneline -8`,
    `git log -1 --format='%h %cs' -- docs/HANDOFF.md docs/handoff/` (the last handoff change; its
    distance from `HEAD` and from today is the staleness), the open findings
    (`node .claude/hooks/queue-list.js findings --status open --json`), and what this session knows that is not yet in a file.
@@ -48,16 +49,26 @@ shape: `split.md` beside this file replaces steps 2 and 4 and the first rule bel
    Paths of findings with status open, or "none".
    ```
 
-3. Anything that does not fit: later work to `docs/ideas/` (one dated file per item; only the owner adds a `Waits:` block);
+3. Anything that does not fit: later work to `docs/ideas/` (one dated file per item, for
+   work this session was given or started and did not finish, a defect it saw, or a follow-up from a
+   report; an idea nobody asked for goes through the `brainstorm` skill; only the owner decides a
+   `Waits:`);
    evidence to a finding (`finding` skill); durable facts to `docs/reference/`. The handoff links,
    it never explains.
-4. Check `wc -l docs/HANDOFF.md` is 40 or less.
-5. Commit. While the session goes on, the edit rides in the next work commit: the runner's brief
+4. Check the file you wrote against `size.md` beside this file (`wc -c` and `wc -l`: a stream
+   6,000 bytes, what `docs/HANDOFF.md` loads 6,000, a handoff file 40 lines); over a guideline,
+   trim or split as it says. The hook and the pusher warn; nothing refuses.
+5. Unless at STOP: if a triage, a wave close or a release happened this session and no offer was
+   made, make it now (`brainstorm` skill); and if an update from the base was committed this
+   session and its own offer was not made, make that one too, whatever else was offered. At HOLD an
+   offer's files ride in this commit and its record is one line of this commit's body; so is the
+   record of an offer whose every line was a no, or that had no line.
+   Commit. While the session goes on, the edit rides in the next work commit: the runner's brief
    lists `docs/HANDOFF.md` with the work's files (`commit` skill). A wrap-up handoff has nothing to
    ride with and is its own commit: below HOLD brief the runner; at HOLD or STOP the main session
-   commits itself, `git add docs/HANDOFF.md` plus any WIP files, with a message starting `WIP:` if
+   commits itself, by the `commit` skill's wrap-up commit of `docs/HANDOFF.md` plus any WIP files, with a message starting `WIP:` if
    work is unfinished, ending with the Co-Authored-By line for the model doing the work. After a session-meter HOLD the session waits for the reset and
-   resumes (`usage-gating.md`).
+   resumes (`hold.md`).
 6. Report in one paragraph what moved to ideas or findings.
 
 ## Rules
@@ -67,6 +78,6 @@ shape: `split.md` beside this file replaces steps 2 and 4 and the first rule bel
 - Never write procedure, rationale, or history here. Git log has the history; ADRs have the why.
 - If the file is missing (a decanted project may have deleted it), recreate it from the template
   rather than skipping the step.
-- The chain is checked, not assumed: `/context` lists `docs/HANDOFF.md` (and each stream file)
-  under Memory files; the post-edit hook and pusher check 7 resolve every `@` line from the
+- The chain is checked, not assumed: `/context` lists `docs/HANDOFF.md` under Memory files (in the
+  split shape the map only: its streams are read on demand); the post-edit hook and pusher check 7 resolve every `@` line from the
   importing file's directory. An `@` line that does not resolve loads nothing and says nothing.

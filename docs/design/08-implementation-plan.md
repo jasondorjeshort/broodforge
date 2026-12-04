@@ -26,7 +26,7 @@ through P2's harness.
 
 ## P0. Toolchain and repository skeleton (small)
 
-Implements: ADR 0023 (Decision); `03-architecture.md` (Components); `.claude/rules/README.md`;
+Implements: ADR 0023 (Decision); `03-architecture.md` (Components); `docs/hatchery/reference/claude-rules.md`;
 `../reference/README.md`. Files: `go.mod` (`module github.com/jasondorjeshort/broodforge`; `go
 1.27`; `toolchain go1.27.2`; `tool` directives for `honnef.co/go/tools/cmd/staticcheck` and
 `github.com/nishanths/exhaustive/cmd/exhaustive`; every ADR 0023 dependency required at a pinned

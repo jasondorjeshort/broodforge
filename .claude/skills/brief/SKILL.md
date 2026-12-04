@@ -27,7 +27,7 @@ the brief supplies what only this task knows.
 ## Per-agent notes (one line each; the rest is in the agent file)
 
 - architect: say whether the output is a design doc, an ADR, a proposal, or a review; give the
-  line cap.
+  line guideline.
 - critic: use `brief-critic.md` from the `proposal` skill.
 - coder: name the design section and the debug-interface section; say "use the Write tool for
   files with apostrophes"; fill Interface and Dependencies; a surface or cross-module interface
@@ -45,6 +45,20 @@ the brief supplies what only this task knows.
 - runner: give exact commands or the commit brief from the `commit` skill; nothing to interpret.
 - pusher: use the one-line brief from the `commit` skill, with the user's request quoted.
 
+## Reports by path (a change that gets a review)
+
+- The brief names a file for each report, in one directory under the scratchpad for that change:
+  `writer-<n>.md`, `review-<n>.md`, `response-<n>.md`, `<n>` being the round. The harness
+  refuses a subagent's Write of a `.md` file whose name starts with `report`, `summary`,
+  `findings` or `analysis`, in any case.
+- The agent returns the path and a few lines (the reviewer: the count per severity, the ids of
+  blocking and serious findings, its verdict and its two closing lines). A fix goes back by
+  resuming the writer (SendMessage) with the review file's path and a response file to write;
+  when the writer cannot be resumed, a fresh writer gets the same two paths. The coordinator never
+  rewrites a finding into a new brief.
+- The coordinator reads the review file itself when it has to decide: a declined finding, an
+  override, a verdict of rethink. These files are not the record; the commit and its message are.
+
 ## Rules
 
 - A brief that carries a claim about what a destructive or safety-relevant command does (a delete,
@@ -55,7 +69,9 @@ the brief supplies what only this task knows.
   (a proposal, an ADR, answers to the critic, a design doc, a plan). Fable costs two and a half
   times Opus and five times Sonnet, and a settled edit does not need it.
 - Under 40 lines. If the brief needs more, the task is too big; split it.
-- Do not paste the handoff or design docs into the brief; they are imported or indexed.
+- Do not paste the handoff or design docs into the brief; they are imported or indexed. In the
+  split shape a subagent loads the map, not the streams: when the task needs a stream's state, the
+  brief names the stream file (`docs/handoff/<stream>.md`) for the agent to read.
 - Say which model attribution the commit will carry if the agent's output will be committed by
   someone else.
 - Paths in a brief use forward slashes (`C:/Users/...`) even on Windows: the Bash tool is Git Bash

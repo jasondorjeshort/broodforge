@@ -21,6 +21,7 @@ Anchor: `.claude/skills/commit/SKILL.md` (Commit via the runner, step 3); `.clau
 ## Open
 
 - Whether the rule is a sentence in the skill or a line in the runner's own rules.
+- `.claude/agents/reviewer.md` (Rules, the Write bullet) gives the same stale reason at 173bf9c (a Bash heredoc "breaks on apostrophes"); the Send corrects it too.
 
 Plan: `coder` (a settled docs edit), one pass, in this project first as a departure, then Sent with the `carry-back`
 skill. Files: `.claude/skills/commit/SKILL.md` (Commit via the runner, step 3: the brief tells the runner to make each

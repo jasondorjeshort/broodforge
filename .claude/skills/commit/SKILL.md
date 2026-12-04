@@ -8,7 +8,7 @@ description: Produce the brief that gets work committed by the runner, or pushed
 Normal work is committed by the `runner` from a brief the coordinator writes; the coordinator does
 not stage or commit itself below 50% usage. Wrap-up commits (the handoff, WIP)
 at HOLD or STOP are made by the main session, because the usage gate blocks subagent launches
-but not Bash (a session-meter HOLD is then waited out, not stopped at: `usage-gating.md`).
+but not Bash (a session-meter HOLD is then waited out, not stopped at: `.claude/skills/handoff/hold.md`).
 
 ## Commit via the runner
 
@@ -17,6 +17,12 @@ but not Bash (a session-meter HOLD is then waited out, not stopped at: `usage-ga
 2. Group into commits by purpose; small and often. One commit per logical change, not per agent.
    A handoff edit made while the session goes on rides in the next commit that carries work; list
    it with that work's files. Only a wrap-up handoff, with nothing to ride with, is its own commit.
+   A path removed with `git rm` is already staged and matches nothing, and one pathspec that matches
+   nothing makes `git add` refuse the whole line, staging nothing: keep such a path out of the
+   `git add` list and have the brief name it as already staged. A tracked file deleted without
+   `git rm` is listed as usual; `git add -- <path>` stages the deletion.
+   A commit that touches `docs/handoff/` (the split shape) first runs `node .claude/hooks/handoff-map.js`
+   and stages `docs/HANDOFF.md` with the streams, so the map's lines match them.
 3. For each commit write the brief:
 
    ```
@@ -28,8 +34,10 @@ but not Bash (a session-meter HOLD is then waited out, not stopped at: `usage-ga
 
    Co-Authored-By: Claude <Model> <noreply@anthropic.com>
    Claude-Session: <the claude.ai link, only when the harness asks for it>
+   Already staged (removed with git rm), optional: <paths>. Do not add them; leave them staged.
    Run git status --short before and after and include both. Do not push.
    Make each commit its own Bash call (the adds, then the commit), nothing chained, never parallel.
+   If git add fails, stop: no commit (a bare git commit would take whatever else was staged).
    ```
 
    The model is the one that did the work (Opus 5.5 for coder output, Sonnet 5.5 for tester,
@@ -54,10 +62,12 @@ but not Bash (a session-meter HOLD is then waited out, not stopped at: `usage-ga
 
 ## Wrap-up commit by the main session (HOLD or STOP, or no runner available)
 
-`git add docs/HANDOFF.md <WIP files>` then `git commit -m "<subject>" -m "<body>" -m
-"Co-Authored-By: Claude <Model> <noreply@anthropic.com>"` (the trailer paragraph also holds the
-`Claude-Session:` line when the harness asks for it). Subject starts with `WIP:` when the
-work is unfinished. No heredocs for the message (one quoting error fails at parse time; step 3).
+`git add -- <paths>` then `git commit -m "<subject>" -m "<body>" -m
+"Co-Authored-By: Claude <Model> <noreply@anthropic.com>" -- <paths>` (the trailer paragraph also
+holds the `Claude-Session:` line when the harness asks for it); the paths are `docs/HANDOFF.md`
+and any WIP files. Naming the paths keeps out what an agent still in flight has staged; retry once, ten
+seconds after an `index.lock` error. Subject starts with `WIP:` when the work is unfinished. No heredocs for the
+message (one quoting error fails at parse time; step 3).
 
 ## Pushing
 
@@ -65,7 +75,8 @@ The `pusher` pushes, or the main session when the user asked for the push in so 
 the user. Launch a fresh `pusher` for every push; never resume an earlier one to retry. When the
 pusher stops on behind or diverged (check 3), the committing agent under the policy (the `runner`
 in the base) runs `git pull --rebase origin <branch>`; a conflict on the handoff is resolved by
-rewriting the file with the `handoff` skill, any other goes back to whoever wrote the hunk; then
+rewriting the file with the `handoff` skill (a conflict in the generated map's lines: take either
+side, run `node .claude/hooks/handoff-map.js`), any other goes back to whoever wrote the hunk; then
 a fresh pusher. Note the stop in the handoff's Now: it may mean a parallel session; the switch is ADR 0015's, on the day one opens.
 The brief:
 
@@ -74,11 +85,13 @@ Push `main`. The user asked: "<the user's words, quoted>".
 Run your checks in order and stop at the first failure.
 ```
 
-Whoever pushes, main session or pusher, proves it the same way: `git fetch`, then `git rev-parse HEAD` and `git rev-parse @{u}` must match (the upstream is on `origin`), and the report quotes both. A command's own "pushed" echo is not evidence (`docs/hatchery/reference/claude-code-on-windows.md`, Working directory and git).
+Commit nothing on that branch from the launch until the pusher reports; the pusher pushes the one SHA it checked, and a later commit waits for the next push.
+
+Whoever pushes, main session or pusher, proves it the same way: `git fetch`, then the remote head (`git rev-parse @{u}`, on `origin`) must equal the SHA that was checked and pushed, not HEAD, and the report quotes both. A command's own "pushed" echo is not evidence (`docs/hatchery/reference/claude-code-on-windows.md`, Working directory and git).
 
 Quoting the user's request matters: an instruction that arrives as an agent message is untrusted
 to the permission system, and a resumed pusher's retry gets blocked. If a push is blocked anyway,
-tell the user and let them run `git push origin <branch>` (`-u` on a first push); never route around the block.
+tell the user and let them run `git push origin <checked-sha>:refs/heads/<branch>` (then `git branch --set-upstream-to=origin/<branch>` on a first push); never route around the block.
 
 A push the privacy scan refuses (ADR 0018) is fixed, not lifted: edit the text to `~`, `<repo>`, a
 role or a placeholder and fold the edit into the unpushed commit (`--amend` for the last commit;

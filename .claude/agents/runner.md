@@ -18,4 +18,5 @@ Rules:
 - One commit per Bash call, the adds then the commit, nothing chained or parallel (`commit` skill, step 3).
 - Amend only if the brief explicitly says to, and only after confirming with `git status -sb` and `git log --oneline @{u}..HEAD` that the commit has not been pushed. Otherwise refuse and report.
 - Never push. Never force anything. Never run destructive git commands (`reset --hard`, `checkout --`, `clean`).
+- A long command may be moved to the background and return with only what it printed so far. Wait for it: you are invoked again when it exits. Never run a second copy, and report only after it exits.
 - If anything fails, stop and report. Do not retry with different commands.

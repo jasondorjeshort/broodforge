@@ -33,7 +33,7 @@ The architect writes; the coordinator briefs; the critic argues.
 
 - A proposal for something humans see or touch (front end, flows, wording, visuals) is still
   written, but the decision waits for the user; say so in the recommendation.
-- Aim under 300 lines; depth goes into options, not prose. Proposals are exempt from the pusher's
-  300-line cap because the responses section is added after the body is complete.
+- Aim under 300 lines; depth goes into options, not prose. Proposals are exempt from the 300-line
+  guideline the pusher reports because the responses section is added after the body is complete.
 - Skip the critic only for a reversal of an existing ADR that the user has explicitly asked for;
   record the reversal with the `adr` skill as a supersession.

@@ -12,7 +12,11 @@ These load automatically when a file matching one of the `paths:` above (`docs/*
 `.claude/agreement/**`, `.claude/project/**`) is read or edited. The map of what goes where is
 `docs/README.md`; the reasoning is ADR 0002.
 
-## Size thresholds and caps (pusher check 7; the post-edit hook warns)
+## Size guidelines (reported, never refused)
+
+Size limits guide, they do not block (ADR 0030): crossing a limit on a file's size or length, or on
+what loads, prints one `WARN` naming the file, its size against the guideline and what to do next;
+it changes no exit code, stops no push and blocks no edit, and the pusher quotes it in its report.
 
 - Any `docs/**/*.md`: 300 lines is the threshold where the writer asks what the doc is made of (ADR
   0023). Cut an inventory the rule could generate, and the record of a settled deliberation. Move
@@ -22,16 +26,18 @@ These load automatically when a file matching one of the `paths:` above (`docs/*
   only when it covers two subsystems. Staying long is right when the doc is one procedure read start
   to finish, or when its length is the exact commands and checks a pass needs. A file over 300 then
   carries `[length: <reason>]` in its first 10 lines, naming which case applies; the post-edit hook
-  warns about a file over 300 without it, the pusher refuses the push, and the reviewer checks that
+  warns about a file over 300 without it, the pusher reports it, and the reviewer checks that
   the reason holds. Exempt, needing no marker: `docs/design/proposals/` (a proposal carries its
   options, the critic's objections and the responses in one closed record), and a project's legacy
   docs named in `.claude/hooks/policy.json` `edit.capExempt`, which the post-edit hook and the pusher
   both read; the patterns' `*` crosses `/`, so name files when a folder's subfolders must stay
   checked. Split by topic, never by date, and never by "part 2".
-- `docs/HANDOFF.md`, and each `docs/handoff/*.md` where that directory exists: at most 40 lines, at
-  most 120 together, hard. Detail goes to an idea or a finding; the handoff links.
-- `CLAUDE.md`: at most 40 lines, loading at most 190 (`node .claude/hooks/policy.js --claude-check`),
-  hard; `edit.capExempt` naming `CLAUDE.md` lifts both. A new paragraph of facts goes to
+- `docs/HANDOFF.md`, and each `docs/handoff/*.md` where that directory exists: at most 40 lines (the
+  generated map counts its hand-written lines), a stream at most 6,000 bytes, what the map loads at
+  most 6,000; 120 lines together where the map imports its streams. When to trim and when to split:
+  `.claude/skills/handoff/size.md`. Detail goes to an idea or a finding; the handoff links.
+- `CLAUDE.md`: at most 40 lines, loading at most 190 (`node .claude/hooks/policy.js --claude-check`);
+  `edit.capExempt` naming `CLAUDE.md` silences both. A new paragraph of facts goes to
   `docs/reference/` with a pointer.
 - `.claude/skills/*/SKILL.md`: 500 lines is a threshold (Anthropic's guidance for skills); the
   post-edit hook warns, nothing fails. Split content into files the skill names, one level deep.
@@ -44,8 +50,9 @@ These load automatically when a file matching one of the `paths:` above (`docs/*
   `Listed on demand: node .claude/hooks/queue-list.js <dir>`, the format and never a file name).
   The marker is the hook's switch: with it, the hook checks that an edited file lists without `?`
   instead of checking an index. Only `docs/ideas/`, `docs/operator/` and `docs/findings/` may carry it
-  (ADR 0017). Exception: `docs/handoff/` has no README; its index is the `@handoff/<file>.md` lines
-  of `docs/HANDOFF.md` (`handoff` skill, `split.md`).
+  (ADR 0017). Exception: `docs/handoff/` has no README; its index is the generated block of
+  `docs/HANDOFF.md`, or in a map without its marker line the `@handoff/<file>.md` lines (`handoff`
+  skill, `split.md`).
 - `docs/design/README.md` lists every ADR of the tree's own `decisions/`. `docs/hatchery/` has its own
   three READMEs (`README.md`, `decisions/README.md`, `reference/README.md`), base-owned; a project
   never edits them.
@@ -60,8 +67,24 @@ These load automatically when a file matching one of the `paths:` above (`docs/*
   history; a directory holding only its README is the resting state. Each README owns its format.
 - An idea ends in at most one block: `Plan:` (settled, pass-sized, ready to build), `Question:`
   with a blank `Answer:` (the owner's choice; they fill the answer in), or `Waits:` (the owner's
-  deferral to a named trigger). No block means untriaged. The `triage` skill writes blocks; only
-  the owner writes `Waits:` or deletes an idea for not being wanted.
+  deferral: to a trigger it names, or, as `Waits: at rest`, until the owner wakes it). No block
+  means untriaged. The `triage` skill writes blocks. Only the owner decides a `Waits:` or that an
+  idea is not wanted; the session the owner answered (or the coordinator, from words the owner wrote
+  under `Answer:`) writes the line, or deletes the file, from those words, quoted with `(the owner,
+  <date>)`, in the commit message for a deletion; never a subagent, never by default.
+- Entries on an idea (`Came up again:`, `New:`, `Use:`; formats in the `brainstorm` skill) are one
+  physical line each, above the block, a blank line before the block; no line of a block starts with
+  an entry prefix. `queue-list.js` warns of an entry below a block and of a wrapped one.
+- A file with a `New:` line, or ending in an offer Question (`Question: offered`), is not ready to
+  build: the block that takes a `New:` in removes the line; the coordinator acts on an offer answer.
+  A pass that lands a `Plan:` deletes the file when no `Use:` line remains and otherwise removes the
+  block, leaving the file untriaged.
+- In a tree with a base line, an idea whose title starts `For the base: ` is left to the base: while
+  it has no block it is not triage's and no pass builds it; Hatchery's triage lists it, and the
+  update that finds the base's `Base-idea:` commit deletes it. Removing the prefix makes it the
+  project's own again (`brainstorm` skill, "After an update from the base").
+- Where a project's `docs/ideas/README.md` says otherwise, this section is the record (ADRs 0026
+  and 0028).
 
 ## Frontmatter
 
@@ -98,7 +121,8 @@ These load automatically when a file matching one of the `paths:` above (`docs/*
   findings; in the split shape it is the map `split.md` describes. In both, the first line after
   the title says it is coordinator state, and it never contains procedure or rationale; it links.
 - An `@` import line in `CLAUDE.md`, `docs/HANDOFF.md` or `docs/handoff/*.md` resolves from the
-  importing file's directory, so the map writes `@handoff/<file>.md`; a target that does not exist
+  importing file's directory, so a map without the marker line writes `@handoff/<file>.md` (the
+  generated map lists streams by path and imports none); a target that does not exist
   loads nothing and says nothing. The post-edit hook and pusher check 7 resolve every such line.
 - Reference files state facts and working commands. Findings state evidence and status. Design docs
   state decisions. Do not mix: a provisional result in a design doc reads as truth later.
@@ -115,6 +139,8 @@ These load automatically when a file matching one of the `paths:` above (`docs/*
 - A path written in a doc names a file that exists; the post-edit hook warns about one that does
   not. A paragraph or list item that must name a path that is gone or not yet there carries
   `[no-check: <reason>]`; closed records (proposals, decisions, findings) are exempt by policy.
+  The check does not read a placeholder (`NNNN`, `YYYY`, `*`, or a `<slug>`, `{a,b}` or `$VAR`
+  token) or an elided path (a `...` segment, as in `src/.../X.kt`) as a path, so those need no marker.
   A moved paragraph leaves a pointer behind.
 - Write files that contain apostrophes or backticks with the Write or Edit tool, not a Bash heredoc
   (`docs/hatchery/reference/claude-code-on-windows.md`, Shells). The `git-guard` hook reads

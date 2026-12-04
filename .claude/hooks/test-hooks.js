@@ -34,19 +34,25 @@
 // CLAUDE_CONFIG_DIR unless the case sets it to a scratch dir. Every case names
 // its policy file through HOOK_POLICY_FILE: the Hatchery fixture, an example, none, or a scratch
 // file. No file of the repository is read except to check that policy.json loads, in F1 the
-// files .claude/hooks/fitness.json names, in O1 the tracked paths against ownership.json and in A1
-// the files under .claude/agreement/ (both skipped where a hatchery remote exists, ADR 0016), in
+// files .claude/hooks/fitness.json names, in O1 the tracked paths against ownership.json, in A1
+// the files under .claude/agreement/, in A2 usage-gating.md and hold.md, and in A3 those under
+// .claude/rules/ (all skipped where a hatchery remote exists, ADR 0016), in
 // CB1 the authors and committers of main against policy.json (skipped likewise, ADR 0019),
 // policy.js and imports.js, copied into the O cases' scratch repositories, and in groups H, HS and SL
 // .claude/settings.json, whose every command is run from a subfolder, and .claude/statusline.js;
 // ~/.claude is never touched. Group GI covers git.integrate (pull, merge and rebase apart from commit).
 // Groups IM (imports.js), CL (policy.js --claude-check) and O (ownership.js) cover ADR 0016's code;
+// group HM covers handoff-map.js (ADR 0030) on scratch trees, HM12 reading the constants of
+// handoff-map.js and policy.js themselves, and PH18 to PH29 the hook's side of the generated map;
 // group Q covers queue-list.js and post-edit's marker switch (ADR 0017), on scratch trees, with a
 // scratch copy of the hooks whose queue-list.js throws (Q13); group PV covers privacy-scan.js, rule
 // 20 and the pre-push hook (ADR 0018) on scratch repositories with bare remotes, every guard run
-// with HOME at an empty scratch dir (or the case's own, for the never and allow files); group OC
-// covers origin-check.js, the SessionStart stale-checkout check, on scratch clones of a bare origin
-// (every remote a local path, no network); the line above the totals lists the groups that ran. Exit codes: 0 all pass (a
+// with HOME at an empty scratch dir (or the case's own, for the never and allow files); group UF
+// and case S56 show that a set finish changes neither the gate nor the status line, whoever calls
+// (ADR 0027); group OC covers origin-check.js, the SessionStart stale-checkout check, on scratch
+// clones of a bare origin (every remote a local path, no network); group PS is the policy-schema
+// compatibility check (PS1 reads this repository's policy.schema.json, ADR 0013); the line
+// above the totals lists the groups that ran. Exit codes: 0 all pass (a
 // SKIP is not a failure), 1 any failure, 2 usage error.
 'use strict';
 const fs = require('fs');
@@ -71,8 +77,10 @@ for (let i = 0; i < argv.length; i++) {
   else { process.stderr.write(`test-hooks: unknown or incomplete argument: ${a}\n`); process.exit(2); }
 }
 
-function run(hook, stdin, env) {
-  const script = hook === 'statusline' ? path.join(HOOKS, '..', 'statusline.js') : path.join(HOOKS, `${hook}.js`);
+// hooksDir: run the hook from another copy of this directory (PV48's scratch workspace).
+function run(hook, stdin, env, hooksDir) {
+  const dir = hooksDir || HOOKS;
+  const script = hook === 'statusline' ? path.join(dir, '..', 'statusline.js') : path.join(dir, `${hook}.js`);
   const r = spawnSync(NODE, [script], {
     input: stdin, encoding: 'utf8', timeout: 30000, env: env || process.env,
   });
@@ -207,9 +215,10 @@ const NOTE_MARK = 'git-guard reads the command line, not what runs';
 const withNote = (d) => d.reason.includes(NOTE_MARK) || 'reason lacks the note about command text';
 const noNote = (d) => !d.reason.includes(NOTE_MARK) || 'reason carries the note, but git is the command here';
 
-// Runs git-guard once. o: { command, agent, tool, cwd, policy, raw, merged, home }. expect: 'allow',
+// Runs git-guard once. o: { command, agent, tool, cwd, policy, raw, merged, home, hooks }. expect: 'allow',
 // 'internal' (exit 2, reason on stderr), a rule number, or 'policy' (malformed policy deny). HOME
-// is o.home (a PV case's never and allow files) or the empty guardHome.
+// is o.home (a PV case's never and allow files) or the empty guardHome. o.hooks: run the guard
+// copied into that directory, under the policy.json beside it (HOOK_POLICY_FILE unset).
 function guardCase(id, o, expect, extra) {
   if (!selected(id)) return;
   const input = { hook_event_name: 'PreToolUse', tool_name: o.tool || 'Bash', cwd: o.cwd || repoMain, tool_input: { command: o.command } };
@@ -217,7 +226,7 @@ function guardCase(id, o, expect, extra) {
   const stdin = o.raw !== undefined && o.raw !== null ? o.raw : JSON.stringify(input);
   // task/T1 has a merged pull request, task/T2 does not (git-guard's GIT_GUARD_MERGED seam).
   const home = o.home || guardHome;
-  const r = run('git-guard', stdin, envWith({ HOOK_POLICY_FILE: o.policy || POLICIES.hatchery, GIT_GUARD_MERGED: 'task/T1', HOME: home, USERPROFILE: home }));
+  const r = run('git-guard', stdin, envWith({ HOOK_POLICY_FILE: o.hooks ? undefined : o.policy || POLICIES.hatchery, GIT_GUARD_MERGED: 'task/T1', HOME: home, USERPROFILE: home }), o.hooks);
   const shown = JSON.stringify(String(o.command).split(fwd(scratch)).join('<scratch>'));
   const where = `${o.tool === 'PowerShell' ? ' ps' : ''}${o.cwd === repoTask ? ' on task/T1' : ''}${o.policyName ? ` (${o.policyName})` : ''}`;
   const label = `${shown} [${o.agent == null ? '-' : JSON.stringify(o.agent)}]${where} -> ${typeof expect === 'number' ? `deny rule ${expect}` : expect}`;
@@ -699,7 +708,7 @@ for (const [n, command, agent, cwd, want] of GP) {
   const pv = (id, command, repo, expect, o) => {
     const x = o || {};
     guardCase(id, { command, agent: x.agent === undefined ? 'pusher' : x.agent, cwd: repo.dir, policy: x.policy || POL,
-      home: x.home, policyName: x.label }, expect, x.extra);
+      home: x.home, policyName: x.label, hooks: x.hooks }, expect, x.extra);
   };
   const cli = (repo, args, o) => {
     const x = o || {};
@@ -1033,6 +1042,125 @@ for (const [n, command, agent, cwd, want] of GP) {
     must(ghTag.dir, ['tag', '-a', 'v2', '-m', 'release'], GH);
     pv('PV47c', 'git push origin v2', ghTag, 20, { extra: says('tag v2 tagger (identity: ') });
     pv('PV47d', PUSH, pvRepo('gh-text', [{ msg: `change\n\nmerged by ${GH.email}`, files: { 'a.txt': `committer ${GH.email}\n` } }]), 'allow');
+
+    // PV48: a push in another repository than the guard's own is scanned with both policies: allow
+    // and identities the union of the lists the other file sets, that file malformed a refusal
+    // naming it. The guard runs from a copy of the hooks in a scratch workspace (its own policy.json,
+    // no HOOK_POLICY_FILE), so the workspace is the repository holding .claude/hooks/; the other
+    // repositories here sit inside it and are excluded there, as a workspace ignores the repos inside it.
+    const ws = pvRepo('ws');
+    const wsHooks = path.join(ws.dir, '.claude', 'hooks');
+    fs.mkdirSync(wsHooks, { recursive: true });
+    for (const f of ['git-guard.js', 'shell-parse.js', 'policy.js', 'privacy-scan.js']) fs.copyFileSync(path.join(HOOKS, f), path.join(wsHooks, f));
+    fs.writeFileSync(path.join(wsHooks, 'policy.json'), JSON.stringify(Object.assign({}, HATCHERY_POLICY, { privacy: { allow: [], identities: [PV_ID] } })));
+    fs.appendFileSync(path.join(ws.dir, '.git', 'info', 'exclude'), '.claude/\nallow/\nnone/\nbad/\nids/\nids-other/\nhit/\nextra/\nsubkey/\nsubish/\nno-privacy/\nempty-privacy/\n');
+    const OTHER2 = `${SEG}2${AT}corp.internal`;
+    const nestedPolicy = (privacy) => `${JSON.stringify({ privacy }, null, 2)}\n`;
+    // A nested repository with a bare origin; base: files in its pushed base commit; commits: outgoing.
+    const nested = (name, base, commits) => {
+      const dir = path.join(ws.dir, name);
+      fs.mkdirSync(dir, { recursive: true });
+      must(scratch, ['init', '-q', '--bare', `${ws.dir}-${name}-origin.git`]);
+      must(dir, ['init', '-q']);
+      must(dir, ['checkout', '-q', '-b', 'main']);
+      pvCommit(dir, { msg: 'base', files: Object.assign({ 'base.txt': 'base\n' }, base) });
+      must(dir, ['remote', 'add', 'origin', `${ws.dir}-${name}-origin.git`]);
+      must(dir, ['push', '-q', 'origin', 'main']);
+      return { dir, shas: (commits || []).map((c) => pvCommit(dir, c)) };
+    };
+    const POLICY_REL = '.claude/hooks/policy.json';
+    nested('allow', { [POLICY_REL]: nestedPolicy({ allow: [OTHER] }) }, [line('a.txt', `mail ${OTHER}`)]);
+    nested('none', {}, [line('a.txt', `mail ${OTHER}`)]);
+    nested('bad', { [POLICY_REL]: '{ "privacy": { "allow": ["a*"] } }\n' }, [line('a.txt', 'nothing personal')]);
+    const withId = nestedPolicy({ identities: [PV_ID, { name: 'hooks-test', email: OTHER2 }] });
+    nested('ids', { [POLICY_REL]: nestedPolicy({ identities: [PV_ID] }) }, [{ files: { [POLICY_REL]: withId } }]);
+    nested('ids-other', { [POLICY_REL]: withId }, [line('a.txt', `mail ${OTHER2}`)]);
+    nested('hit', { [POLICY_REL]: nestedPolicy({ allow: [OTHER] }) }, [line('a.txt', `mail ${OTHER2}`)]);
+    // Only the privacy section of the other repository's file is read: a top-level key this base does
+    // not know is never seen (a newer base's), one inside privacy is still refused.
+    nested('extra', { [POLICY_REL]: `${JSON.stringify({ futureKey: { on: true }, privacy: { allow: [OTHER] } }, null, 2)}\n` },
+      [line('a.txt', `mail ${OTHER}`)]);
+    nested('subkey', { [POLICY_REL]: nestedPolicy({ allow: [OTHER], futureSub: true }) }, [line('a.txt', `mail ${OTHER}`)]);
+    // A policy file in a subdirectory of another repository, not at its top-level.
+    nested('subish', { [`deep/${POLICY_REL}`]: nestedPolicy({ allow: [OTHER] }) }, [line('a.txt', `mail ${OTHER}`)]);
+    // No privacy key, and an empty privacy section: no list is set, so nothing is unioned (never the
+    // default allow ["user"]); the workspace's allow is empty, so a user path is a hit. The segment is
+    // built at run time: a project whose own allow drops "user" would refuse a literal one here.
+    const userPath = line('a.txt', `path /home/${'us' + 'er'}/y`);
+    nested('no-privacy', { [POLICY_REL]: '{}\n' }, [userPath]);
+    nested('empty-privacy', { [POLICY_REL]: nestedPolicy({}) }, [userPath]);
+    pvCommit(ws.dir, line('a.txt', `mail ${OTHER}`));
+    const inWs = { dir: ws.dir };
+    const wsCase = (id, command, expect, label, extra) => pv(id, command, inWs, expect, { hooks: wsHooks, label, extra });
+    wsCase('PV48a', 'git -C allow push origin main', 'allow', 'nested allow lists the literal');
+    wsCase('PV48b', 'cd allow && git push origin main', 'allow', 'nested allow lists the literal');
+    wsCase('PV48c', PUSH, 20, 'the same literal in the workspace', says('a.txt:1 (email: '));
+    wsCase('PV48d', 'git -C none push origin main', 20, 'nested repository without a policy', says('a.txt:1 (email: '));
+    wsCase('PV48e', 'git -C bad push origin main', 20, 'nested policy malformed',
+      says('could not read what this push sends', 'pushed repository\'s own policy', `bad${path.sep}.claude${path.sep}hooks${path.sep}policy.json`));
+    wsCase('PV48f', 'git -C ids push origin main', 'allow', 'nested identity in its policy file');
+    wsCase('PV48g', 'git -C ids-other push origin main', 20, 'nested identity in another file', says('a.txt:1 (email: '));
+    // The workspace's own commits pushed with a nested work tree, or from inside a nested repo by
+    // --git-dir, keep the workspace's section: the repository is its git common dir, not its work tree.
+    const own = (id, command, label, dir) => pv(id, command, { dir: dir || ws.dir }, 20, { hooks: wsHooks, label, extra: says('a.txt:1 (email: ') });
+    own('PV48h', 'git --work-tree=allow push origin main', 'workspace commits, nested work tree');
+    own('PV48i', 'GIT_WORK_TREE=allow git push origin main', 'workspace commits, nested work tree');
+    own('PV48j', 'git -C allow --git-dir=../.git push origin main', 'workspace commits, nested work tree');
+    own('PV48k', 'git --git-dir=../.git push origin main', 'workspace commits, from the nested repo', path.join(ws.dir, 'allow'));
+    // A worktree of the workspace whose policy.json allows the literal: the same repository.
+    const wt = path.join(ws.dir, '.claude', 'worktrees', 'wt');
+    must(ws.dir, ['worktree', 'add', '-q', '-b', 'wt', wt]);
+    fs.mkdirSync(path.join(wt, '.claude', 'hooks'), { recursive: true });
+    fs.writeFileSync(path.join(wt, '.claude', 'hooks', 'policy.json'),
+      JSON.stringify(Object.assign({}, HATCHERY_POLICY, { privacy: { allow: [OTHER], identities: [PV_ID] } })));
+    own('PV48l', 'git push origin wt', 'worktree of the workspace, its policy edited', wt);
+    // The hit advice names the other repository's file whose privacy section was unioned, and only then.
+    const sep = path.sep;
+    const UNIONED = 'privacy section and ';
+    const both = (...checks) => (d) => { for (const c of checks) { const e = c(d); if (e !== true) return e; } return true; };
+    wsCase('PV48m', 'git -C hit push origin main', 20, 'nested hit names the unioned file',
+      says('a.txt:1 (email: ', UNIONED, `hit${sep}.claude${sep}hooks${sep}policy.json's, unioned`));
+    wsCase('PV48m2', PUSH, 20, 'workspace hit, nothing unioned', both(says('a.txt:1 (email: '), lacks(UNIONED)));
+    wsCase('PV48n', 'git -C extra push origin main', 'allow', 'nested policy: unknown top-level key, valid privacy');
+    wsCase('PV48o', 'git -C subkey push origin main', 20, 'nested policy: unknown key inside privacy',
+      says('pushed repository\'s own policy', `subkey${sep}.claude${sep}hooks${sep}policy.json`, 'unknown key privacy.futureSub'));
+    // A repository-locating prefix: GIT_DIR as --git-dir does; GIT_COMMON_DIR, which the scan's git is
+    // not given, keeps the workspace's section (fail safe).
+    own('PV48p', 'GIT_DIR=../.git git push origin main', 'workspace commits by GIT_DIR, from the nested repo', path.join(ws.dir, 'allow'));
+    own('PV48q', `GIT_COMMON_DIR=${fwd(ws.dir)}/.git git -C allow push origin main`, 'GIT_COMMON_DIR prefix, nested -C');
+    // The other repository's work tree given by --work-tree as a subdirectory holding a policy file:
+    // not that repository's top-level, so its section is not read.
+    wsCase('PV48s', 'git -C subish --work-tree=deep push origin main', 20, 'policy in a --work-tree subdirectory',
+      both(says('a.txt:1 (email: '), lacks(UNIONED)));
+    wsCase('PV48t', 'git -C no-privacy push origin main', 20, 'other policy without a privacy key', says('a.txt:1 (home: '));
+    wsCase('PV48u', 'git -C empty-privacy push origin main', 20, 'other policy with an empty privacy section', says('a.txt:1 (home: '));
+    // A repository variable set some way the reader does not follow refuses the push.
+    wsCase('PV48v', `set -a; GIT_COMMON_DIR=${fwd(ws.dir)}/.git; git -C allow push origin main`, 20, 'GIT_COMMON_DIR under set -a',
+      says('could not read what this push sends', 'another repository variable'));
+    // PV48r: a worktree of the workspace whose .git file names its gitdir through the UNC admin share
+    // (//localhost/<d>$/...) is still the workspace: directories compare by dev and inode, not by
+    // path. Windows only, where the share answers; git accepts the share's path only with
+    // safe.directory=*, which the case's own HOME gives.
+    const uncOf = (p) => `//localhost/${p[0]}$${fwd(p.slice(2))}`;
+    const uncReady = process.platform === 'win32' && /^[A-Za-z]:/.test(ws.dir) && fs.existsSync(uncOf(path.join(ws.dir, '.git')));
+    if (selected('PV48r') && !uncReady) {
+      skipped++; noteGroup('PV48r'); process.stdout.write('SKIP PV48r the UNC admin share of the scratch directory is not reachable (Windows only)\n');
+    } else if (uncReady) {
+      const wtu = path.join(ws.dir, '.claude', 'worktrees', 'wtu');
+      must(ws.dir, ['worktree', 'add', '-q', '-b', 'wtu', wtu]);
+      // r+ and a truncate: Windows refuses to open git's hidden .git file for "w".
+      const gitFile = fs.openSync(path.join(wtu, '.git'), 'r+');
+      fs.ftruncateSync(gitFile, 0);
+      fs.writeSync(gitFile, `gitdir: ${uncOf(path.join(ws.dir, '.git', 'worktrees', 'wtu'))}\n`, 0);
+      fs.closeSync(gitFile);
+      fs.mkdirSync(path.join(wtu, '.claude', 'hooks'), { recursive: true });
+      fs.writeFileSync(path.join(wtu, '.claude', 'hooks', 'policy.json'), nestedPolicy({ allow: [OTHER] }));
+      const uncHome = path.join(scratch, 'unc-home');
+      fs.mkdirSync(uncHome, { recursive: true });
+      fs.writeFileSync(path.join(uncHome, '.gitconfig'), '[safe]\n\tdirectory = *\n');
+      pv('PV48r', 'git push origin wtu', { dir: wtu }, 20,
+        { hooks: wsHooks, home: uncHome, label: 'worktree with a UNC gitdir, its policy edited', extra: both(says('a.txt:1 (email: '), lacks(UNIONED)) });
+    }
   }
 }
 
@@ -1045,7 +1173,7 @@ const write = (rel, text) => {
 const lines = (n, prefix) => Array.from({ length: n }, (_, i) => `${prefix || 'line'} ${i + 1}\n`).join('');
 
 // The post-edit warning for a docs/**/*.md over the 300 threshold without [length:] (ADR 0023).
-const overDoc = (rel, n) => `post-edit: ${rel} is ${n} lines, over the 300-line threshold without [length: <reason>] (ADR 0023, .claude/rules/docs.md). Ask what the doc is made of: cut an inventory or a settled deliberation, move rationale or a phase only some runs use one level deep; if it is one procedure read start to finish, or its length is the exact commands and checks a pass needs, put [length: <reason>] in its first 10 lines. Without it the pusher will refuse to push.`;
+const overDoc = (rel, n) => `post-edit: ${rel} is ${n} lines, over the 300-line threshold without [length: <reason>] (ADR 0023, .claude/rules/docs.md). Ask what the doc is made of: cut an inventory or a settled deliberation, move rationale or a phase only some runs use one level deep; if it is one procedure read start to finish, or its length is the exact commands and checks a pass needs, put [length: <reason>] in its first 10 lines. Nothing refuses it; the pusher reports it.`;
 // A 301-line reference doc whose line 7 (after frontmatter, title and a blank) is mark.
 const markedDoc = (mark) => `---\nverified: 2026-10-11\nsource: observed\n---\n# Long\n\n${mark}\n${lines(294)}`;
 write('docs/reference/README.md', '# Reference\n\n| `big.md` | `clean.md` | `noverified.md` | `marked.md` | `blankmark.md` | `latemark.md` |\n');
@@ -1089,7 +1217,7 @@ const P = [
   ['P01', '301-line docs/reference file', absOf('docs/reference/big.md'),
     overDoc('docs/reference/big.md', 301)],
   ['P02', '41-line docs/HANDOFF.md', absOf('docs/HANDOFF.md'),
-    'post-edit: docs/HANDOFF.md is 41 lines; cap is 40. Move detail to docs/ideas/ or a finding.'],
+    'post-edit: docs/HANDOFF.md is 41 lines; guideline 40. Trim it, or split the stream (.claude/skills/handoff/size.md).'],
   ['P03', 'findings file without frontmatter', absOf('docs/findings/2026-01-01-nofm.md'),
     'post-edit: docs/findings/2026-01-01-nofm.md lacks finding frontmatter (date, status, area). See the finding skill.'],
   ['P04', 'clean reference file', absOf('docs/reference/clean.md'), null],
@@ -1109,8 +1237,8 @@ const P = [
   ['PX08', 'non-doc file, empty formatter table', absOf('src/app.txt'), null],
   ['PX09', 'malformed stdin', '(n/a)', null, 'not json'],
   ['PX10', 'formatter that succeeds', absOf('src/app.txt'), null, null, fmtOk],
-  ['PX12', '41-line CLAUDE.md (cap 40, ADR 0016)', absOf('CLAUDE.md'),
-    'FAIL CLAUDE.md: 41 lines, cap 40; lift: edit.capExempt naming CLAUDE.md'],
+  ['PX12', '41-line CLAUDE.md (guideline 40, ADR 0016, ADR 0030)', absOf('CLAUDE.md'),
+    'WARN CLAUDE.md: 41 lines; guideline 40. Move a rule to the agreement or project file it belongs in, a fact to docs/reference/; silence: edit.capExempt naming CLAUDE.md'],
   ['PX13', '40-line CLAUDE.md at another root', absOf('root40/CLAUDE.md'), null, null, null, null, absOf('root40')],
   ['PX14', '41-line CLAUDE.md below the root', absOf('src/CLAUDE.md'), null],
   // ADR 0023: the 300 threshold and its [length: <reason>] marker; the SKILL.md 500 warning.
@@ -1193,29 +1321,130 @@ for (const [id, label, filePath, expect, rawOverride, fmt, policy, root] of P) {
   if (ok && !opt.verbose) process.stdout.write(`     exit ${r.code}, stdout: ${r.stdout || '(empty)'}\n`);
 }
 
-// ---------- post-edit: the handoff paths (ADR 0014) ----------
+// ---------- post-edit: formatters through cmd.exe on Windows ----------
+// A .cmd shim in a directory whose name has a space runs a script that prints the arguments it
+// received (got.cmd, exit 3, so the hook reports them) or records them in a file (ok.cmd, exit 0).
+// Each case is [id, label, edited file (relative), formatter argv, expected message or null,
+// expected recorded arguments (ok.cmd) or undefined, extra env].
+const PW_IDS = ['PW01', 'PW02', 'PW03', 'PW04', 'PW05', 'PW06', 'PW07', 'PW08', 'PW09', 'PW10'];
+if (process.platform !== 'win32') {
+  if (PW_IDS.some(selected)) { skipped++; noteGroup('PW01'); process.stdout.write('SKIP PW formatters through cmd.exe run on Windows only\n'); }
+} else {
+  const fdir = path.join(scratch, 'fmt dir');
+  const record = path.join(fdir, 'ok-received.json');
+  fs.mkdirSync(fdir, { recursive: true });
+  fs.writeFileSync(path.join(fdir, 'got.js'), 'console.error("got: " + JSON.stringify(process.argv.slice(2))); process.exit(3);\n');
+  fs.writeFileSync(path.join(fdir, 'ok.js'), `require("fs").writeFileSync(${JSON.stringify(record)}, JSON.stringify(process.argv.slice(2)));\n`);
+  // %~dp0 as an npm shim uses it: the script sits beside the shim.
+  fs.writeFileSync(path.join(fdir, 'got.cmd'), `@"${NODE}" "%~dp0got.js" %*\r\n`);
+  fs.writeFileSync(path.join(fdir, 'fmtshim.cmd'), `@"${NODE}" "%~dp0got.js" %*\r\n`);
+  fs.writeFileSync(path.join(fdir, 'echo.cmd'), `@"${NODE}" "%~dp0got.js" %*\r\n`);
+  fs.writeFileSync(path.join(fdir, 'ok.cmd'), `@"${NODE}" "%~dp0ok.js" %*\r\n`);
+  const gotCmd = path.join(fdir, 'got.cmd');
+  const okCmd = path.join(fdir, 'ok.cmd');
+  const upperBat = path.join(fdir, 'UPPER.BAT');
+  fs.writeFileSync(upperBat, `@"${NODE}" "%~dp0got.js" %*\r\n`);
+  const odd = 'src/a b&c^d!x!(e).txt';
+  write(odd, 'x\n');
+  write('src/100%PATH%.txt', 'x\n');
+  const got = (rel, argv) => `post-edit: formatter ${argv[0]} failed on ${rel}: got: ${JSON.stringify([...argv.slice(1), absOf(rel)])}`;
+  const metaArgs = ['--x=a&b|c', 'c d\\', '^<>()', '!PATH!'];
+  // The environment copy is a plain object: set PATH under the spelling Windows gave it (Path).
+  const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+  const PW = [
+    ['PW01', '.cmd formatter by path, metacharacters in the file name and the arguments', odd, [gotCmd, ...metaArgs],
+      got(odd, [gotCmd, ...metaArgs])],
+    ['PW02', '.cmd formatter that succeeds: no output, the whole path received', odd, [okCmd], null, [absOf(odd)]],
+    ['PW03', 'a bare name found on PATH (fmtshim.cmd, %~dp0 intact)', odd, ['fmtshim', '--check'],
+      got(odd, ['fmtshim', '--check']), undefined, { [pathKey]: `${fdir};${process.env.PATH}` }],
+    ['PW04', 'a bare name resolving to an .exe (findstr) spawns directly: % in the file name runs', 'src/100%PATH%.txt',
+      ['findstr', 'x'], null],
+    ['PW05', '% in the file name: refused, not run', 'src/100%PATH%.txt', [okCmd],
+      `post-edit: formatter ${okCmd} failed on src/100%PATH%.txt: not run: cmd.exe cannot be passed % safely`, null],
+    ['PW06', '" in an argument: refused, not run', odd, [okCmd, '--x="&calc"'],
+      `post-edit: formatter ${okCmd} failed on ${odd}: not run: cmd.exe cannot be passed " safely`, null],
+    ['PW07', 'an .exe formatter (node) is spawned directly: % in the file name runs', 'src/100%PATH%.txt', fmtBad['.txt'],
+      `post-edit: formatter ${NODE} failed on src/100%PATH%.txt: bad formatter output`],
+    ['PW08', 'an extension in upper case, .BAT', odd, [upperBat, 'x y'], got(odd, [upperBat, 'x y'])],
+    ['PW09', 'a cmd.exe builtin name found on no PATH directory (type) is not run: ENOENT as before', odd, ['type'],
+      `post-edit: formatter type failed on ${odd}: spawnSync type ENOENT`, undefined, { [pathKey]: fdir }],
+    ['PW10', 'echo.cmd on PATH runs, not the cmd.exe builtin echo', odd, ['echo', 'hi'],
+      got(odd, ['echo', 'hi']), undefined, { [pathKey]: `${fdir};${process.env.PATH}` }],
+  ];
+  for (const [id, label, rel, argv, expect, recorded, extra] of PW) {
+    if (!selected(id)) continue;
+    try { fs.unlinkSync(record); } catch (_) { /* absent */ }
+    const fmt = { [path.extname(rel).toLowerCase()]: argv };
+    const stdin = JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Write', cwd: scratch, tool_input: { file_path: absOf(rel) } });
+    const r = run('post-edit', stdin, envWith(Object.assign({ HOOK_POLICY_FILE: POLICIES.hatchery, POST_EDIT_FORMATTERS_JSON: JSON.stringify(fmt) }, extra)));
+    let ok = false;
+    let detail = '';
+    if (r.code !== 0) detail = `exit ${r.code}, expected 0; stderr: ${r.stderr.trim()}`;
+    else if (expect === null ? r.stdout !== '' : !((d) => d && d.context === expect)(parseDecision(r.stdout))) {
+      detail = expect === null ? 'expected no stdout' : `expected additionalContext ${JSON.stringify(expect)}`;
+    } else if (recorded !== undefined) {
+      const seen = fs.existsSync(record) ? fs.readFileSync(record, 'utf8') : null;
+      ok = seen === (recorded === null ? null : JSON.stringify(recorded));
+      detail = `expected the formatter to record ${JSON.stringify(recorded)}, it recorded ${seen}`;
+    } else ok = true;
+    report(id, `${label} -> ${expect === null ? 'no output' : 'message'}`, ok, detail, r.stdout);
+  }
+}
+
+// ---------- the generated handoff map: shared fixtures (ADR 0030; 0030-handoff-map.md) ----------
+// The marker line as the sibling gives it (section 1); HM12 keeps it equal to handoff-map.js's.
+const MAP_MARKER = "Streams (generated by node .claude/hooks/handoff-map.js from each stream's Summary: line; edit the stream, not the lines below):";
+// A map head: title, a blank, the state line, extra (lines ending in \n), a blank, the marker.
+const genMapHead = (extra) => `# Handoff\n\nCoordinator state. Subagents follow their brief, not this file.\n${extra || ''}\n${MAP_MARKER}\n`;
+// A map whose block holds the given stream lines, as handoff-map.js writes it.
+const genMap = (...streamLines) => genMapHead() + (streamLines.length ? `\n${streamLines.join('\n\n')}\n` : '');
+// text padded with lines of filler to exactly n bytes (lines of at most 400 bytes).
+const sized = (n, text) => {
+  let out = text;
+  while (Buffer.byteLength(out) + 400 <= n) out += `${'f'.repeat(399)}\n`;
+  const r = n - Buffer.byteLength(out);
+  return r > 0 ? `${out}${'f'.repeat(r - 1)}\n` : out;
+};
+// A stream file whose Summary: is line 4, then extra, padded to size bytes when size is given.
+const streamOf = (summary, extra, size) => {
+  const t = `# S\n\nUpdated: 2026-12-04 by main session\nSummary: ${summary}\n\n## Now\n- work\n${extra || ''}`;
+  return size === undefined ? t : sized(size, t);
+};
+const REGEN = 'post-edit: docs/HANDOFF.md stream lines regenerated from the streams (handoff-map.js); Read it again before editing it.';
+const writeTree = (root, files) => {
+  for (const [rel, text] of Object.entries(files)) {
+    const f = path.join(root, ...rel.split('/'));
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, text);
+  }
+};
+const readMap = (root) => { try { return fs.readFileSync(path.join(root, 'docs', 'HANDOFF.md'), 'utf8'); } catch (_) { return null; } };
+const mapIs = (want) => (root) => { const got = readMap(root); return got === want || `docs/HANDOFF.md is ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`; };
+
+// ---------- post-edit: the handoff paths (ADR 0014, ADR 0030) ----------
 // Each case builds its own scratch root (ph-<id>) so the P cases above keep their tree. A case is
-// [id, label, files { relative path: contents }, edited file, expected messages (joined with \n) or null].
+// [id, label, files { relative path: contents }, edited file, expected messages (joined with \n) or null,
+// optionally a check of the tree after the run (true or a reason)].
 // Messages are checked as a whole, so a stray extra warning fails the case.
 {
   const mapOf = (...imports) => `# Handoff\n\nCoordinator state.\n${imports.join('\n')}\n`;
   const PH = [
     ['PH01', '41-line docs/handoff stream warns with its path and 40',
       { 'docs/HANDOFF.md': mapOf('@handoff/x.md'), 'docs/handoff/x.md': lines(41) }, 'docs/handoff/x.md',
-      'post-edit: docs/handoff/x.md is 41 lines; cap is 40. Move detail to docs/ideas/ or a finding.'],
+      'post-edit: docs/handoff/x.md is 41 lines; guideline 40. Trim it, or split the stream (.claude/skills/handoff/size.md).'],
     ['PH02', '40-line stream is silent',
       { 'docs/HANDOFF.md': mapOf('@handoff/x.md'), 'docs/handoff/x.md': lines(40) }, 'docs/handoff/x.md', null],
     ['PH03', 'map plus streams totalling 121 warns the total and 120',
       { 'docs/HANDOFF.md': mapOf('@handoff/a.md', '@handoff/b.md', '@handoff/c.md') + lines(34, 'm'), 'docs/handoff/a.md': lines(40), 'docs/handoff/b.md': lines(40), 'docs/handoff/c.md': lines(1) },
       'docs/HANDOFF.md',
-      'post-edit: the handoff loads 121 lines in total (docs/HANDOFF.md plus docs/handoff/*.md); cap is 120. Close a stream or trim.'],
+      'post-edit: the handoff loads 121 lines in total (docs/HANDOFF.md plus docs/handoff/*.md); guideline 120. Close a stream or trim.'],
     ['PH04', 'map plus streams totalling 120 is silent',
       { 'docs/HANDOFF.md': mapOf('@handoff/a.md', '@handoff/b.md') + lines(35, 'm'), 'docs/handoff/a.md': lines(40), 'docs/handoff/b.md': lines(40) },
       'docs/HANDOFF.md', null],
     ['PH05', 'editing a stream also checks the total',
       { 'docs/HANDOFF.md': mapOf('@handoff/a.md', '@handoff/b.md', '@handoff/c.md') + lines(34, 'm'), 'docs/handoff/a.md': lines(40), 'docs/handoff/b.md': lines(40), 'docs/handoff/c.md': lines(1) },
       'docs/handoff/a.md',
-      'post-edit: the handoff loads 121 lines in total (docs/HANDOFF.md plus docs/handoff/*.md); cap is 120. Close a stream or trim.'],
+      'post-edit: the handoff loads 121 lines in total (docs/HANDOFF.md plus docs/handoff/*.md); guideline 120. Close a stream or trim.'],
     ['PH06', 'a stream the map does not import warns',
       { 'docs/HANDOFF.md': mapOf('@handoff/y.md'), 'docs/handoff/x.md': lines(3), 'docs/handoff/y.md': lines(3) }, 'docs/handoff/x.md',
       'post-edit: docs/handoff/x.md is not imported by docs/HANDOFF.md. Add the line @handoff/x.md or delete the file.'],
@@ -1246,8 +1475,62 @@ for (const [id, label, filePath, expect, rawOverride, fmt, policy, root] of P) {
     ['PH16', 'a map line @handoff/x.md inside a fence does not list x.md',
       { 'docs/HANDOFF.md': '# Handoff\n\n```\n@handoff/x.md\n```\n', 'docs/handoff/x.md': lines(3) }, 'docs/handoff/x.md',
       'post-edit: docs/handoff/x.md is not imported by docs/HANDOFF.md. Add the line @handoff/x.md or delete the file.'],
+    // ADR 0030: the generated map (0030-handoff-map.md, sections 1 to 3).
+    ['PH18', 'a stream edit in a marker tree regenerates the block and says so',
+      { 'docs/HANDOFF.md': genMap(), 'docs/handoff/x.md': streamOf('active; the x work') }, 'docs/handoff/x.md', REGEN,
+      mapIs(genMap('- `docs/handoff/x.md`: active; the x work'))],
+    ['PH19', 'the block is sorted by name in byte order, a blank line between lines',
+      { 'docs/HANDOFF.md': genMap(), 'docs/handoff/b.md': streamOf('idle; b'), 'docs/handoff/a.md': streamOf('blocked; a waits on the fleet'), 'docs/handoff/Z.md': streamOf('active; capital Z') },
+      'docs/handoff/a.md', REGEN,
+      mapIs(genMap('- `docs/handoff/Z.md`: active; capital Z', '- `docs/handoff/a.md`: blocked; a waits on the fleet', '- `docs/handoff/b.md`: idle; b'))],
+    ['PH20', 'a Waiting: line adds the suffix; Waiting: none, None. and an empty one do not',
+      { 'docs/HANDOFF.md': genMap(), 'docs/handoff/a.md': streamOf('active; a', 'Waiting: may the freeze start?\n'), 'docs/handoff/b.md': streamOf('active; b', 'Waiting: none\n'),
+        'docs/handoff/c.md': streamOf('waiting on owner; c', 'Waiting: None.\n'), 'docs/handoff/d.md': streamOf('active; d', 'Waiting:   \n') },
+      'docs/handoff/a.md', REGEN,
+      mapIs(genMap('- `docs/handoff/a.md`: active; a [owner question]', '- `docs/handoff/b.md`: active; b', '- `docs/handoff/c.md`: waiting on owner; c', '- `docs/handoff/d.md`: active; d'))],
+    ['PH21', 'no Summary: in the first six lines shows ? and warns',
+      { 'docs/HANDOFF.md': genMap(), 'docs/handoff/x.md': '# X\n\nUpdated: 2026-12-04 by main session\n\n## Now\n- one\nSummary: active; too late\n' }, 'docs/handoff/x.md',
+      `WARN docs/handoff/x.md: no Summary: line in its first 6 lines; the map shows ?. Add: Summary: <state>; <what the stream is for or waits on>\n${REGEN}`,
+      mapIs(genMap('- `docs/handoff/x.md`: ?'))],
+    ['PH22', 'a fifth state shows ? and warns',
+      { 'docs/HANDOFF.md': genMap(), 'docs/handoff/x.md': streamOf('paused; x') }, 'docs/handoff/x.md',
+      `WARN docs/handoff/x.md: Summary state "paused" is not one of active, waiting on owner, blocked, idle; the map shows ?\n${REGEN}`,
+      mapIs(genMap('- `docs/handoff/x.md`: ?'))],
+    ['PH23', 'an @ in the summary (here in a code span) shows ? and warns',
+      { 'docs/HANDOFF.md': genMap(), 'docs/handoff/x.md': streamOf('active; see `@handoff/y.md`') }, 'docs/handoff/x.md',
+      `WARN docs/handoff/x.md: Summary holds an @, which the map would import; the map shows ?\n${REGEN}`,
+      mapIs(genMap('- `docs/handoff/x.md`: ?'))],
+    ['PH24', 'a summary of 121 characters warns; the line is still generated',
+      { 'docs/HANDOFF.md': genMap(), 'docs/handoff/x.md': streamOf(`active; ${'c'.repeat(113)}`) }, 'docs/handoff/x.md',
+      `WARN docs/handoff/x.md: Summary is 121 characters; guideline 120. Say what the stream is for or waits on; the rest belongs in Now.\n${REGEN}`,
+      mapIs(genMap(`- \`docs/handoff/x.md\`: active; ${'c'.repeat(113)}`))],
+    ['PH25', 'a map without the marker is never written, and its streams get no Summary: warning',
+      { 'docs/HANDOFF.md': mapOf('@handoff/x.md'), 'docs/handoff/x.md': streamOf('paused; x') }, 'docs/handoff/x.md', null,
+      mapIs(mapOf('@handoff/x.md'))],
+    ['PH26', 'a stream of 6,001 bytes warns the trim text',
+      { 'docs/HANDOFF.md': genMap('- `docs/handoff/x.md`: active; x'), 'docs/handoff/x.md': streamOf('active; x', '', 6001) }, 'docs/handoff/x.md',
+      'WARN docs/handoff/x.md: 6001 bytes; guideline 6000. Trim: done work out (git has it), evidence to a finding, standing facts to docs/reference/, later work to docs/ideas/ (.claude/skills/handoff/size.md).'],
+    ['PH26b', 'a stream of 12,001 bytes warns the split text',
+      { 'docs/HANDOFF.md': genMap('- `docs/handoff/x.md`: active; x'), 'docs/handoff/x.md': streamOf('active; x', '', 12001) }, 'docs/handoff/x.md',
+      'WARN docs/handoff/x.md: 12001 bytes; guideline 6000, split point 12000. Split it by workstream, or move its dated record to docs/reference/ and findings (.claude/skills/handoff/size.md).'],
+    ['PH26c', 'a stream of 6,000 bytes is silent',
+      { 'docs/HANDOFF.md': genMap('- `docs/handoff/x.md`: active; x'), 'docs/handoff/x.md': streamOf('active; x', '', 6000) }, 'docs/handoff/x.md', null],
+    ['PH27', 'a single-file map of 4,800 bytes warns what it loads (the hook speaks from four fifths)',
+      { 'docs/HANDOFF.md': sized(4800, '# Handoff\n\n') }, 'docs/HANDOFF.md',
+      'WARN docs/HANDOFF.md: loads 4800 bytes; guideline 6000. Close finished streams, shorten Summary: clauses, or trim the single file (.claude/skills/handoff/size.md).'],
+    ['PH27b', 'the same at 4,799 bytes is silent',
+      { 'docs/HANDOFF.md': sized(4799, '# Handoff\n\n') }, 'docs/HANDOFF.md', null],
+    ['PH27c', 'an @ map loading 4,800 bytes with its stream names the migration',
+      { 'docs/HANDOFF.md': mapOf('@handoff/x.md'), 'docs/handoff/x.md': sized(4800 - Buffer.byteLength(mapOf('@handoff/x.md')), '# X\n') }, 'docs/handoff/x.md',
+      'WARN docs/HANDOFF.md: loads 4800 bytes with the 1 files it imports; guideline 6000. Replace @handoff/ lines by the generated block (.claude/skills/handoff/split.md, Migrate).'],
+    ['PH28', 'a marker map listing 30 streams of 40 lines prints no 40 and no total',
+      Object.assign({ 'docs/HANDOFF.md': genMap() }, ...Array.from({ length: 30 }, (_, i) => ({ [`docs/handoff/s${String(i).padStart(2, '0')}.md`]: `# S\nSummary: active; stream ${i}\n${lines(38)}` }))),
+      'docs/HANDOFF.md', REGEN],
+    ['PH29', 'a marker map with 41 hand-written lines warns its 40',
+      { 'docs/HANDOFF.md': `${genMapHead(lines(36, 'm'))}\n- \`docs/handoff/x.md\`: active; x\n`, 'docs/handoff/x.md': streamOf('active; x') }, 'docs/HANDOFF.md',
+      'post-edit: docs/HANDOFF.md is 41 lines; guideline 40. Trim it, or split the stream (.claude/skills/handoff/size.md).'],
   ];
-  for (const [id, label, files, edited, expect] of PH) {
+  for (const [id, label, files, edited, expect, after] of PH) {
     if (!selected(id)) continue;
     const root = path.join(scratch, `ph-${id}`);
     for (const [rel, text] of Object.entries(files)) {
@@ -1266,7 +1549,134 @@ for (const [id, label, filePath, expect, rawOverride, fmt, policy, root] of P) {
       ok = !!d && d.event === 'PostToolUse' && d.context === expect;
       detail = `expected additionalContext ${JSON.stringify(expect)}`;
     }
+    if (ok && after) {
+      const v = after(root);
+      ok = v === true;
+      if (!ok) detail = v;
+    }
     report(id, `${label} -> ${expect === null ? 'no output' : 'message'}`, ok, detail, r.stdout);
+  }
+  // A map the hook cannot write (read-only) stays stale; the hook says so and still exits 0. SKIPs
+  // where a read-only file stays writable (running as root).
+  if (selected('PH30')) {
+    const root = path.join(scratch, 'ph-PH30');
+    const map = genMap('- `docs/handoff/a.md`: active; a');
+    writeTree(root, { 'docs/HANDOFF.md': map, 'docs/handoff/a.md': streamOf('active; a'), 'docs/handoff/b.md': streamOf('active; b, new') });
+    const mapFile = path.join(root, 'docs', 'HANDOFF.md');
+    fs.chmodSync(mapFile, 0o444);
+    let writable = false;
+    try { fs.closeSync(fs.openSync(mapFile, 'r+')); writable = true; } catch (_) { /* read-only, as wanted */ }
+    if (writable) {
+      skipped++; noteGroup('PH30'); process.stdout.write('SKIP PH30 a read-only file stays writable here (root?)\n');
+    } else {
+      const stdin = JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Write', cwd: root, tool_input: { file_path: path.join(root, 'docs', 'handoff', 'b.md') } });
+      const r = run('post-edit', stdin, envWith({ HOOK_POLICY_FILE: POLICIES.hatchery }));
+      const d = parseDecision(r.stdout);
+      const want = /^post-edit: handoff-map: cannot write docs\/HANDOFF\.md \(E[A-Z]+\); its stream lines were not regenerated\. Fix that, then run: node \.claude\/hooks\/handoff-map\.js$/;
+      const ok = r.code === 0 && !!d && want.test(d.context || '') && readMap(root) === map;
+      report('PH30', 'a read-only map: the hook prints why it could not regenerate, exit 0, map unchanged', ok,
+        `exit ${r.code}, context ${JSON.stringify(d && d.context)}`, r.stdout);
+    }
+    fs.chmodSync(mapFile, 0o644);
+  }
+}
+
+// ---------- handoff-map.js, the map generator (group HM; ADR 0030, 0030-handoff-map.md section 2) ----------
+// Each case runs the script as a child process on its own scratch root (hm-<id>), from that root
+// unless the case passes the root as an argument. [id, label, files, args, expected exit, expected
+// stdout, a check of the tree (true or a reason) or null]. Stdout is compared whole.
+{
+  const MAP_JS = path.join(HOOKS, 'handoff-map.js');
+  const runMap = (root, args, cwd) => spawnSync(NODE, [MAP_JS, ...args], { cwd: cwd || root, encoding: 'utf8', timeout: 30000, env: envWith({}) });
+  const two = { 'docs/handoff/a.md': streamOf('active; a', 'Waiting: which host?\n'), 'docs/handoff/b.md': streamOf('idle; b') };
+  const twoMap = genMap('- `docs/handoff/a.md`: active; a [owner question]', '- `docs/handoff/b.md`: idle; b');
+  const STALE = (f) => `WARN docs/HANDOFF.md: the line for docs/handoff/${f} is not what the stream generates; run: node .claude/hooks/handoff-map.js\n`;
+  const untouched = (want) => mapIs(want);
+  const crlf = (s) => s.replace(/\n/g, '\r\n');
+  // A head quoting the marker line in a fenced block, with hand-written text after the fence.
+  const FENCED_HEAD = `# Handoff\n\nThe map ends like this:\n\n\`\`\`\n${MAP_MARKER}\n\n- \`docs/handoff/x.md\`: active; x\n\`\`\`\n\nHand-written text after the fence that must survive.\n\n`;
+  const HM = [
+    ['HM01', 'write mode rewrites a stale block and prints the count', Object.assign({ 'docs/HANDOFF.md': genMap('- `docs/handoff/a.md`: old') }, two), [], 0,
+      'handoff-map: 2 streams, map rewritten\n', mapIs(twoMap)],
+    ['HM02', 'a second run prints unchanged', Object.assign({ 'docs/HANDOFF.md': twoMap }, two), [], 0,
+      'handoff-map: 2 streams, unchanged\n', mapIs(twoMap)],
+    ['HM03', 'no marker: nothing written, the Migrate pointer', Object.assign({ 'docs/HANDOFF.md': '# Handoff\n\n@handoff/a.md\n' }, two), [], 0,
+      'handoff-map: docs/HANDOFF.md has no "Streams (generated by" line; nothing written (.claude/skills/handoff/split.md, Migrate)\n', untouched('# Handoff\n\n@handoff/a.md\n')],
+    ['HM04', '--check on a stale line: the WARN, 1 stale, exit 0, nothing written',
+      Object.assign({ 'docs/HANDOFF.md': genMap('- `docs/handoff/a.md`: active; a [owner question]', '- `docs/handoff/b.md`: active; b') }, two), ['--check'], 0,
+      `${STALE('b.md')}handoff-map: 2 streams, 1 stale\n`, untouched(genMap('- `docs/handoff/a.md`: active; a [owner question]', '- `docs/handoff/b.md`: active; b'))],
+    ['HM05', '--check: a deleted stream still in the block is stale',
+      Object.assign({ 'docs/HANDOFF.md': genMap('- `docs/handoff/a.md`: active; a [owner question]', '- `docs/handoff/b.md`: idle; b', '- `docs/handoff/gone.md`: active; gone') }, two), ['--check'], 0,
+      `${STALE('gone.md')}handoff-map: 2 streams, 1 stale\n`, null],
+    ['HM06', 'a CRLF map stays CRLF', Object.assign({ 'docs/HANDOFF.md': crlf(genMap()) }, two), [], 0,
+      'handoff-map: 2 streams, map rewritten\n', mapIs(crlf(twoMap))],
+    // The last stream closed by git rm takes the directory with it: with the marker, zero streams.
+    ['HM07', 'marker, no docs/handoff/ (last stream closed): the leftover line goes', { 'docs/HANDOFF.md': genMap('- `docs/handoff/gone.md`: active; gone [owner question]') }, [], 0,
+      'handoff-map: 0 streams, map rewritten\n', mapIs(genMap())],
+    ['HM07b', '--check, marker, no docs/handoff/: the leftover line is stale', { 'docs/HANDOFF.md': genMap('- `docs/handoff/gone.md`: active; gone [owner question]') }, ['--check'], 0,
+      `${STALE('gone.md')}handoff-map: 0 streams, 1 stale\n`, null],
+    ['HM07c', 'no marker and no docs/handoff/: nothing to do', { 'docs/HANDOFF.md': '# Handoff\n\n## Now\n' }, [], 0,
+      'handoff-map: no docs/handoff/; nothing to do\n', mapIs('# Handoff\n\n## Now\n')],
+    ['HM08', 'docs/HANDOFF.md unreadable (a directory): exit 1, the reason on stderr, nothing on stdout but warnings',
+      Object.assign({ 'docs/HANDOFF.md/x': 'x\n' }, two), [], 1, '', null],
+    ['HM09', '--check: text below the marker that is not a stream line warns once, never stale',
+      Object.assign({ 'docs/HANDOFF.md': `${twoMap}\nA note someone typed here.\nAnd another.\n` }, two), ['--check'], 0,
+      'WARN docs/HANDOFF.md: text below the marker line is not a stream line; the next run overwrites it\nhandoff-map: 2 streams, 0 stale\n', null],
+    ['HM10', 'the root as an argument, run from elsewhere; the stream warnings print before the last line',
+      { 'docs/HANDOFF.md': genMap(), 'docs/handoff/x.md': streamOf('paused; x') }, ['<root>'], 0,
+      'WARN docs/handoff/x.md: Summary state "paused" is not one of active, waiting on owner, blocked, idle; the map shows ?\nhandoff-map: 1 streams, map rewritten\n',
+      mapIs(genMap('- `docs/handoff/x.md`: ?'))],
+    ['HM11', 'an unknown flag is a usage error, exit 2', Object.assign({ 'docs/HANDOFF.md': genMap() }, two), ['--chek'], 2, '', mapIs(genMap())],
+    ['HM13', '--check without the marker: no generated block, exit 0', Object.assign({ 'docs/HANDOFF.md': '# Handoff\n' }, two), ['--check'], 0,
+      'handoff-map: no generated block\n', null],
+    ['HM14', 'the marker as the last line without a newline gets one, then the block',
+      Object.assign({ 'docs/HANDOFF.md': genMap().slice(0, -1) }, two), [], 0, 'handoff-map: 2 streams, map rewritten\n', mapIs(twoMap)],
+    // A marker line inside a fenced block (a quoted example) is not the marker: the text after the
+    // fence is the owner's and must survive.
+    ['HM15', 'a marker line inside a fenced block above the real one is skipped; the text after the fence survives',
+      Object.assign({ 'docs/HANDOFF.md': `${FENCED_HEAD}${MAP_MARKER}\n` }, two), [], 0, 'handoff-map: 2 streams, map rewritten\n',
+      mapIs(`${FENCED_HEAD}${MAP_MARKER}\n\n- \`docs/handoff/a.md\`: active; a [owner question]\n\n- \`docs/handoff/b.md\`: idle; b\n`)],
+    ['HM16', 'Waiting: the bold and list-item spellings ask; the conventional empties do not; a bare Waiting: over bullets and a Waiting heading warn',
+      { 'docs/HANDOFF.md': genMap(),
+        'docs/handoff/a.md': streamOf('active; a', '**Waiting:** may we ship?\n'), 'docs/handoff/b.md': streamOf('active; b', '- Waiting: which host?\n'),
+        'docs/handoff/c.md': streamOf('active; c', '**Waiting**: the wording\n'),
+        'docs/handoff/d.md': streamOf('active; d', 'Waiting: (none)\n- Waiting: n/a.\nWaiting: -\n**Waiting:** Nothing\nWaiting: none yet\nWaiting: NONE.\nWaiting:\n'),
+        'docs/handoff/e.md': streamOf('active; e', 'Waiting:\n- may we ship?\n'), 'docs/handoff/f.md': streamOf('active; f', '\n## Waiting\n\nMay we ship?\n'),
+        'docs/handoff/g.md': streamOf('active; g', '```\nWaiting: an example in a fence\n```\n') },
+      [], 0,
+      'WARN docs/handoff/e.md: a bare Waiting: line is followed by indented or bulleted lines, which the map does not read; it shows no [owner question]. Put the question on the Waiting: line itself.\n' +
+        'WARN docs/handoff/f.md: a Waiting heading holds what the map does not read; it shows no [owner question]. Put the question on one Waiting: line instead.\n' +
+        'handoff-map: 7 streams, map rewritten\n',
+      mapIs(genMap('- `docs/handoff/a.md`: active; a [owner question]', '- `docs/handoff/b.md`: active; b [owner question]', '- `docs/handoff/c.md`: active; c [owner question]',
+        '- `docs/handoff/d.md`: active; d', '- `docs/handoff/e.md`: active; e', '- `docs/handoff/f.md`: active; f', '- `docs/handoff/g.md`: active; g'))],
+    ['HM17', 'Summary: spacing around the separator is normalised, not a missing clause',
+      { 'docs/HANDOFF.md': genMap(), 'docs/handoff/a.md': '# A\nSummary:  active; two spaces\n', 'docs/handoff/b.md': '# B\nSummary: blocked;no space\n', 'docs/handoff/c.md': '# C\nSummary: idle;\n' },
+      [], 0, 'WARN docs/handoff/c.md: Summary has no clause after "idle; "; the map shows ?. Add: Summary: <state>; <what the stream is for or waits on>\nhandoff-map: 3 streams, map rewritten\n',
+      mapIs(genMap('- `docs/handoff/a.md`: active; two spaces', '- `docs/handoff/b.md`: blocked; no space', '- `docs/handoff/c.md`: ?'))],
+  ];
+  for (const [id, label, files, args, code, expect, after] of HM) {
+    if (!selected(id)) continue;
+    const root = path.join(scratch, `hm-${id}`);
+    writeTree(root, files);
+    const elsewhere = args.includes('<root>');
+    const r = runMap(root, args.map((a) => (a === '<root>' ? root : a)), elsewhere ? scratch : root);
+    let ok = r.status === code && (r.stdout || '') === expect;
+    let detail = `exit ${r.status}, expected ${code}; stdout ${JSON.stringify(r.stdout)}, expected ${JSON.stringify(expect)}; stderr ${JSON.stringify(r.stderr)}`;
+    if (ok && code === 1) { ok = /^handoff-map: cannot read docs\/HANDOFF\.md \(E[A-Z]+\)\n$/.test(r.stderr || ''); detail = `stderr ${JSON.stringify(r.stderr)}`; }
+    if (ok && code === 2) { ok = /^handoff-map: unknown flag --chek\nusage: /.test(r.stderr || ''); detail = `stderr ${JSON.stringify(r.stderr)}`; }
+    if (ok && after) { const v = after(root); ok = v === true; if (!ok) detail = v; }
+    report(id, `handoff-map.js ${args.join(' ')}: ${label} -> exit ${code}`, ok, detail, r.stdout);
+  }
+  // The marker policy.js keeps as a fallback and the one the sibling gives are handoff-map.js's.
+  if (selected('HM12')) {
+    let hm = null;
+    try { hm = require(MAP_JS); } catch (e) { hm = { error: e.message }; }
+    const pol = fs.readFileSync(path.join(HOOKS, 'policy.js'), 'utf8');
+    const ok = !!hm && hm.MARKER === MAP_MARKER && MAP_MARKER.startsWith(hm.MARKER_PREFIX) &&
+      pol.includes(`const MAP_MARKER_PREFIX = '${hm.MARKER_PREFIX}';`) &&
+      JSON.stringify(hm.STATES) === JSON.stringify(['active', 'waiting on owner', 'blocked', 'idle']) && hm.SUFFIX === ' [owner question]';
+    report('HM12', 'the promised constants: the marker line, its prefix (and policy.js\'s copy), the four states, the suffix', ok,
+      `handoff-map.js exports ${JSON.stringify(hm && { MARKER: hm.MARKER, MARKER_PREFIX: hm.MARKER_PREFIX, STATES: hm.STATES, SUFFIX: hm.SUFFIX, error: hm.error })}`);
   }
 }
 
@@ -1274,8 +1684,10 @@ for (const [id, label, filePath, expect, rawOverride, fmt, policy, root] of P) {
 // One scratch root (cap/) with a list file per case, run from that root as the pusher runs it from
 // the repository's. A case is [id, label, listed paths, policy file, expected exit, expected stdout
 // (a string, or a function of stdout returning true or a reason)]. Every run ends its stdout with
-// the sentinel "cap-check: <N> files, <M> over cap" (N files checked against a cap, M FAIL lines);
-// check 7 treats a run without it as a FAIL, which is how an older policy.js or a crash shows.
+// the sentinel "cap-check: <N> files, <W> over guideline, <F> FAIL" (N files checked against a
+// guideline, W WARN lines, F FAIL lines); a size only warns and exits 0 (ADR 0030), exit 1 is kept
+// for a check that cannot run or read. Check 7 treats a run without the sentinel as a FAIL, which is
+// how an older policy.js or a crash shows.
 const PUSHER_CAP_LINE = 'l=$(mktemp); git -c core.quotePath=false ls-files -- \'docs/*.md\' > "$l"; node .claude/hooks/policy.js --cap-check "$l"; rm -f "$l"';
 {
   const root = path.join(scratch, 'cap');
@@ -1292,48 +1704,60 @@ const PUSHER_CAP_LINE = 'l=$(mktemp); git -c core.quotePath=false ls-files -- \'
     'docs/reference/nospace.md': `# Long\n\n[length:x]\n${lines(298)}`,
     'docs/reference/fenced.md': `# Long\n\`\`\`\n[length: one procedure read start to finish]\n\`\`\`\n${lines(297)}`,
     'docs/handoff/marked.md': `# Stream\n[length: one procedure read start to finish]\n${lines(39)}`,
+    'docs/handoff/b6001.md': streamOf('active; x', '', 6001),
+    'docs/handoff/b12001.md': streamOf('active; x', '', 12001),
   };
   for (const [rel, text] of Object.entries(files)) {
     const f = path.join(root, ...rel.split('/'));
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, text);
   }
-  const BIG = 'FAIL docs/reference/big.md: 301 lines, over 300 without [length: <reason>]\n';
+  const BIG = 'WARN docs/reference/big.md: 301 lines, over 300 without [length: <reason>]. Cut, move or split it, or state the reason (.claude/rules/docs.md).\n';
   const CAP = [
     ['CAP01', 'exempt doc over 300', ['docs/reference/big.md', 'docs/reference/small.md'],
-      scratchPolicy('cap-exempt', { edit: { capExempt: ['docs/reference/big.md'] } }), 0, 'cap-check: 1 files, 0 over cap\n'],
+      scratchPolicy('cap-exempt', { edit: { capExempt: ['docs/reference/big.md'] } }), 0, 'cap-check: 1 files, 0 over guideline, 0 FAIL\n'],
     ['CAP02', 'the same doc, not exempt', ['docs/reference/big.md', 'docs/reference/small.md'],
-      POLICIES.hatchery, 1, `${BIG}cap-check: 2 files, 1 over cap\n`],
-    ['CAP03', 'exempt by pattern, handoff files still capped at 40', ['docs/HANDOFF.md', 'docs/handoff/x.md', 'docs/reference/big.md'],
-      scratchPolicy('cap-all', { edit: { capExempt: ['docs/*'] } }), 1,
-      'FAIL docs/HANDOFF.md: 41 lines, cap 40\nFAIL docs/handoff/x.md: 41 lines, cap 40\ncap-check: 2 files, 2 over cap\n'],
+      POLICIES.hatchery, 0, `${BIG}cap-check: 2 files, 1 over guideline, 0 FAIL\n`],
+    ['CAP03', 'exempt by pattern, handoff files still warn at 40', ['docs/HANDOFF.md', 'docs/handoff/x.md', 'docs/reference/big.md'],
+      scratchPolicy('cap-all', { edit: { capExempt: ['docs/*'] } }), 0,
+      'WARN docs/HANDOFF.md: 41 lines; guideline 40. Trim it, or split the stream (.claude/skills/handoff/size.md).\nWARN docs/handoff/x.md: 41 lines; guideline 40. Trim it, or split the stream (.claude/skills/handoff/size.md).\ncap-check: 2 files, 2 over guideline, 0 FAIL\n'],
     ['CAP04', 'proposal over 300, absent policy', ['docs/design/proposals/0001-long.md'], POLICIES.none, 0,
-      'cap-check: 0 files, 0 over cap\n'],
-    ['CAP05', 'handoff over 300: one FAIL, the 40', ['docs/handoff/huge.md'], POLICIES.hatchery, 1,
-      'FAIL docs/handoff/huge.md: 301 lines, cap 40\ncap-check: 1 files, 1 over cap\n'],
+      'cap-check: 0 files, 0 over guideline, 0 FAIL\n'],
+    ['CAP05', 'handoff over 300: one WARN, the 40', ['docs/handoff/huge.md'], POLICIES.hatchery, 0,
+      'WARN docs/handoff/huge.md: 301 lines; guideline 40. Trim it, or split the stream (.claude/skills/handoff/size.md).\ncap-check: 1 files, 1 over guideline, 0 FAIL\n'],
     ['CAP06', 'malformed policy fails loudly', ['docs/reference/small.md'], scratchPolicy('cap-bad', '{ nope'), 1,
-      (out) => /^FAIL policy: .+\ncap-check: 0 files, 1 over cap\n$/.test(out) || 'expected one "FAIL policy: ..." line and the sentinel'],
+      (out) => /^FAIL policy: .+\ncap-check: 0 files, 0 over guideline, 1 FAIL\n$/.test(out) || 'expected one "FAIL policy: ..." line and the sentinel'],
     ['CAP07', 'unknown policy key fails loudly', ['docs/reference/small.md'],
       scratchPolicy('cap-key', { edit: { capExemt: ['docs/*'] } }), 1,
-      (out) => /^FAIL policy: .*unknown key edit\.capExemt\ncap-check: 0 files, 1 over cap\n$/.test(out) || 'expected a "FAIL policy: ... unknown key" line and the sentinel'],
+      (out) => /^FAIL policy: .*unknown key edit\.capExemt\ncap-check: 0 files, 0 over guideline, 1 FAIL\n$/.test(out) || 'expected a "FAIL policy: ... unknown key" line and the sentinel'],
     ['CAP08', 'listed file deleted in the working tree is skipped', ['docs/reference/gone.md', 'docs/reference/big.md'],
-      POLICIES.hatchery, 1, `${BIG}cap-check: 1 files, 1 over cap\n`],
+      POLICIES.hatchery, 0, `${BIG}cap-check: 1 files, 1 over guideline, 0 FAIL\n`],
     ['CAP12', 'listed path unreadable (a directory)', ['docs/reference'], POLICIES.hatchery, 1,
-      (out) => /^FAIL docs\/reference: cannot read \(E[A-Z]+\)\ncap-check: 0 files, 1 over cap\n$/.test(out) || 'expected one "FAIL docs/reference: cannot read" line and the sentinel'],
-    // ADR 0023: over 300 FAILs only without [length: <reason>] in the first 10 lines; a marked doc
-    // is checked (counted in N) and passes; the handoff 40 is hard, marker or not.
+      (out) => /^FAIL docs\/reference: cannot read \(E[A-Z]+\)\ncap-check: 0 files, 0 over guideline, 1 FAIL\n$/.test(out) || 'expected one "FAIL docs/reference: cannot read" line and the sentinel'],
+    // ADR 0023: over 300 warns only without [length: <reason>] in the first 10 lines; a marked doc
+    // is checked (counted in N) and prints nothing; the handoff 40 warns, marker or not (ADR 0030).
     ['CAP16', 'marked doc over 300 is checked and passes', ['docs/reference/marked.md', 'docs/reference/small.md'],
-      POLICIES.hatchery, 0, 'cap-check: 2 files, 0 over cap\n'],
-    ['CAP17', '[length: ] is no marker', ['docs/reference/blankmark.md'], POLICIES.hatchery, 1,
-      'FAIL docs/reference/blankmark.md: 301 lines, over 300 without [length: <reason>]\ncap-check: 1 files, 1 over cap\n'],
-    ['CAP18', 'the marker on line 11 is not read', ['docs/reference/latemark.md'], POLICIES.hatchery, 1,
-      'FAIL docs/reference/latemark.md: 301 lines, over 300 without [length: <reason>]\ncap-check: 1 files, 1 over cap\n'],
-    ['CAP21', '[length:x] without a space is a marker', ['docs/reference/nospace.md'], POLICIES.hatchery, 0, 'cap-check: 1 files, 0 over cap\n'],
-    ['CAP22', 'a marker inside a code fence in the first 10 lines counts', ['docs/reference/fenced.md'], POLICIES.hatchery, 0, 'cap-check: 1 files, 0 over cap\n'],
-    ['CAP19', 'a marked handoff stream still FAILs its 40', ['docs/handoff/marked.md'], POLICIES.hatchery, 1,
-      'FAIL docs/handoff/marked.md: 41 lines, cap 40\ncap-check: 1 files, 1 over cap\n'],
+      POLICIES.hatchery, 0, 'cap-check: 2 files, 0 over guideline, 0 FAIL\n'],
+    ['CAP17', '[length: ] is no marker', ['docs/reference/blankmark.md'], POLICIES.hatchery, 0,
+      'WARN docs/reference/blankmark.md: 301 lines, over 300 without [length: <reason>]. Cut, move or split it, or state the reason (.claude/rules/docs.md).\ncap-check: 1 files, 1 over guideline, 0 FAIL\n'],
+    ['CAP18', 'the marker on line 11 is not read', ['docs/reference/latemark.md'], POLICIES.hatchery, 0,
+      'WARN docs/reference/latemark.md: 301 lines, over 300 without [length: <reason>]. Cut, move or split it, or state the reason (.claude/rules/docs.md).\ncap-check: 1 files, 1 over guideline, 0 FAIL\n'],
+    ['CAP21', '[length:x] without a space is a marker', ['docs/reference/nospace.md'], POLICIES.hatchery, 0, 'cap-check: 1 files, 0 over guideline, 0 FAIL\n'],
+    ['CAP22', 'a marker inside a code fence in the first 10 lines counts', ['docs/reference/fenced.md'], POLICIES.hatchery, 0, 'cap-check: 1 files, 0 over guideline, 0 FAIL\n'],
+    ['CAP19', 'a marked handoff stream still warns its 40', ['docs/handoff/marked.md'], POLICIES.hatchery, 0,
+      'WARN docs/handoff/marked.md: 41 lines; guideline 40. Trim it, or split the stream (.claude/skills/handoff/size.md).\ncap-check: 1 files, 1 over guideline, 0 FAIL\n'],
     ['CAP20', 'exempt by pattern, an unmarked doc over 300 is not checked', ['docs/reference/latemark.md', 'docs/reference/big.md'],
-      scratchPolicy('cap-ref', { edit: { capExempt: ['docs/reference/*'] } }), 0, 'cap-check: 0 files, 0 over cap\n'],
+      scratchPolicy('cap-ref', { edit: { capExempt: ['docs/reference/*'] } }), 0, 'cap-check: 0 files, 0 over guideline, 0 FAIL\n'],
+    // ADR 0030 item 5: sizes guide and never refuse; a handoff over 40 and a doc over 300 together
+    // print two WARN lines and exit 0.
+    ['CAP26', 'a 41-line handoff and a 301-line doc warn, exit 0', ['docs/HANDOFF.md', 'docs/reference/big.md'], POLICIES.hatchery, 0,
+      `WARN docs/HANDOFF.md: 41 lines; guideline 40. Trim it, or split the stream (.claude/skills/handoff/size.md).\n${BIG}cap-check: 2 files, 2 over guideline, 0 FAIL\n`],
+    // ADR 0030 item 6: a stream's bytes (0030-handoff-map.md, section 3).
+    ['CAP23', 'a stream of 6,001 bytes warns the trim text, exit 0', ['docs/handoff/b6001.md'], POLICIES.hatchery, 0,
+      'WARN docs/handoff/b6001.md: 6001 bytes; guideline 6000. Trim: done work out (git has it), evidence to a finding, standing facts to docs/reference/, later work to docs/ideas/ (.claude/skills/handoff/size.md).\ncap-check: 1 files, 1 over guideline, 0 FAIL\n'],
+    ['CAP24', 'a stream of 12,001 bytes warns the split text, exit 0, whatever edit.capExempt says', ['docs/handoff/b12001.md'],
+      scratchPolicy('cap-all-24', { edit: { capExempt: ['docs/*'] } }), 0,
+      'WARN docs/handoff/b12001.md: 12001 bytes; guideline 6000, split point 12000. Split it by workstream, or move its dated record to docs/reference/ and findings (.claude/skills/handoff/size.md).\ncap-check: 1 files, 1 over guideline, 0 FAIL\n'],
   ];
   for (const [id, label, listed, policy, code, expect] of CAP) {
     if (!selected(id)) continue;
@@ -1351,10 +1775,34 @@ const PUSHER_CAP_LINE = 'l=$(mktemp); git -c core.quotePath=false ls-files -- \'
     }
     report(id, `--cap-check: ${label} -> exit ${code}`, ok, detail, out);
   }
+  // ADR 0030 item 7: the map's 40 counts its hand-written lines, up to and including the marker.
+  if (selected('CAP25')) {
+    const root25 = path.join(scratch, 'cap-25');
+    const block = Array.from({ length: 26 }, (_, i) => `- \`docs/handoff/s${i}.md\`: active; s${i}`);
+    const map = `${genMapHead(lines(3, 'm'))}\n${block.join('\n\n')}\n`; // 8 lines to the marker, 60 in all
+    writeTree(root25, { 'docs/HANDOFF.md': map, 'list.txt': 'docs/HANDOFF.md\n' });
+    const r = spawnSync(NODE, [path.join(HOOKS, 'policy.js'), '--cap-check', 'list.txt'],
+      { cwd: root25, encoding: 'utf8', timeout: 30000, env: envWith({ HOOK_POLICY_FILE: POLICIES.hatchery }) });
+    const want = 'cap-check: 1 files, 0 over guideline, 0 FAIL\n';
+    const n = (map.match(/\n/g) || []).length;
+    report('CAP25', `--cap-check: a marker map of ${n} lines with 8 hand-written prints nothing -> exit 0`, r.status === 0 && r.stdout === want && n === 60,
+      `exit ${r.status}, stdout ${JSON.stringify(r.stdout)}, expected ${JSON.stringify(want)}; map lines ${n}`, r.stdout);
+  }
+  // A marker line quoted in a fenced block is not the marker: the 40 counts to the real one.
+  if (selected('CAP27')) {
+    const root27 = path.join(scratch, 'cap-27');
+    const map = `# Handoff\n\n\`\`\`\n${MAP_MARKER}\n\`\`\`\n${lines(36)}\n${MAP_MARKER}\n`; // 43 lines to the real marker
+    writeTree(root27, { 'docs/HANDOFF.md': map, 'list.txt': 'docs/HANDOFF.md\n' });
+    const r = spawnSync(NODE, [path.join(HOOKS, 'policy.js'), '--cap-check', 'list.txt'],
+      { cwd: root27, encoding: 'utf8', timeout: 30000, env: envWith({ HOOK_POLICY_FILE: POLICIES.hatchery }) });
+    const want = 'WARN docs/HANDOFF.md: 43 lines; guideline 40. Trim it, or split the stream (.claude/skills/handoff/size.md).\ncap-check: 1 files, 1 over guideline, 0 FAIL\n';
+    report('CAP27', '--cap-check: a marker line inside a fence is skipped; the map\'s 40 counts to the real marker -> exit 0', r.status === 0 && r.stdout === want,
+      `exit ${r.status}, stdout ${JSON.stringify(r.stdout)}, expected ${JSON.stringify(want)}`, r.stdout);
+  }
   if (selected('CAP09')) {
     const r = spawnSync(NODE, [path.join(HOOKS, 'policy.js'), '--cap-check'], { encoding: 'utf8', env: envWith({ HOOK_POLICY_FILE: POLICIES.hatchery }) });
     report('CAP09', '--cap-check without a list file -> exit 2, usage line, a FAIL line and the sentinel',
-      r.status === 2 && /^usage: /.test(r.stderr || '') && r.stdout === 'FAIL usage: --cap-check needs a list file\ncap-check: 0 files, 1 over cap\n',
+      r.status === 2 && /^usage: /.test(r.stderr || '') && r.stdout === 'FAIL usage: --cap-check needs a list file\ncap-check: 0 files, 0 over guideline, 1 FAIL\n',
       `exit ${r.status}, stderr ${JSON.stringify(r.stderr)}`, r.stdout);
   }
   // An older policy.js does not know the flag; an unknown flag stands in for it: it prints the
@@ -1367,7 +1815,7 @@ const PUSHER_CAP_LINE = 'l=$(mktemp); git -c core.quotePath=false ls-files -- \'
     report('CAP13', 'an unknown flag (an older policy.js) prints no cap-check line', !/^cap-check: /m.test(r.stdout || ''),
       'the sentinel appeared', r.stdout);
   }
-  // A non-ASCII file name over the cap, through the pusher's real line on a scratch git repository:
+  // A non-ASCII file name over the threshold, through the pusher's real line on a scratch git repository:
   // without core.quotePath=false git lists it quoted, as "docs/caf\303\251-big.md", and the file is skipped.
   if (selected('CAP14')) {
     const repo = path.join(scratch, 'capgit');
@@ -1377,8 +1825,8 @@ const PUSHER_CAP_LINE = 'l=$(mktemp); git -c core.quotePath=false ls-files -- \'
     git(repo, 'add', '--', 'docs/café-big.md');
     const line = PUSHER_CAP_LINE.replace('.claude/hooks/policy.js', `"${path.join(HOOKS, 'policy.js').replace(/\\/g, '/')}"`);
     const r = spawnSync('bash', ['-c', line], { cwd: repo, encoding: 'utf8', timeout: 30000, env: envWith({ HOOK_POLICY_FILE: POLICIES.hatchery }) });
-    const want = 'FAIL docs/café-big.md: 301 lines, over 300 without [length: <reason>]\ncap-check: 1 files, 1 over cap\n';
-    report('CAP14', 'a non-ASCII doc over 300 FAILs through the pusher line', r.stdout === want,
+    const want = 'WARN docs/café-big.md: 301 lines, over 300 without [length: <reason>]. Cut, move or split it, or state the reason (.claude/rules/docs.md).\ncap-check: 1 files, 1 over guideline, 0 FAIL\n';
+    report('CAP14', 'a non-ASCII doc over 300 warns through the pusher line', r.stdout === want,
       `expected ${JSON.stringify(want)}; stderr ${(r.stderr || '').trim()}`, r.stdout);
   }
   // CAP10 and CAP11 run PUSHER_CAP_LINE; this case keeps it equal to the backticked command of
@@ -1410,8 +1858,8 @@ const stateFile = stateFileFor(SID);
 const gateInput = (extra) => JSON.stringify(Object.assign({ hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: {}, session_id: SID }, extra));
 // The scratch HOME, and no CLAUDE_CONFIG_DIR from the session running the suite, so the account
 // label is read from the scratch home (none there unless a case writes one).
-const gateEnv = (extra) => envWith(Object.assign({ HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: undefined }, extra));
-const HOLD_MSG = 'Usage gate: 5h 55%, 7d 10%. 5h at or above 50%: Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report. Lifting this early is the user\'s decision (docs/hatchery/decisions/0006-hook-policy-file.md).';
+const gateEnv = (extra) => envWith(Object.assign({ HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: undefined, CLAUDE_CODE_SESSION_ID: undefined }, extra));
+const HOLD_MSG = 'Usage gate: 5h 55%, 7d 10%. 5h at or above 50%: Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report; what follows per meter: .claude/skills/handoff/hold.md. Lifting this early is the user\'s decision (docs/hatchery/decisions/0006-hook-policy-file.md).';
 const STOP_MSG = 'Usage gate: 5h 85%, 7d 10%. 5h at or above 80%: Stop all work, run the handoff skill, commit WIP from the main session, end the turn.';
 const HOLD_85 = HOLD_MSG.replace('5h 55%', '5h 85%');
 // A HOLD deny names each grant that does not apply, one clause each, before "Lifting". The U and UO
@@ -1517,7 +1965,7 @@ const UO = [
   ['UO01', 'override with no meters lifts HOLD on both', fresh(60, 70), ov(), POLICIES.hatchery, {}, null, 'lifted on 5h and 7d'],
   ['UO02', 'override on 7d lifts a 7d HOLD', fresh(10, 70), ov(['7d']), POLICIES.hatchery, {}, null, 'lifted on 7d'],
   ['UO03', 'override on 7d keeps a 5h HOLD', fresh(60, 70), ov(['7d']), POLICIES.hatchery, {},
-    'Usage gate: 5h 60%, 7d 70%. 5h at or above 50%, 7d at or above 50%: Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report. The override in force lifts only 7d. Lifting this early'],
+    'Usage gate: 5h 60%, 7d 70%. 5h at or above 50%, 7d at or above 50%: Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report; what follows per meter: .claude/skills/handoff/hold.md. The override in force lifts only 7d. Lifting this early'],
   ['UO04', 'override on 5h keeps a 7d HOLD', fresh(10, 70), ov(['5h']), POLICIES.hatchery, {}, 'Usage gate: 5h 10%, 7d 70%. 7d at or above 50%'],
   ['UO05', 'an unknown meter name lifts nothing', fresh(10, 70), ov(['7d', 'weekly']), POLICIES.hatchery, {}, 'Usage gate: 5h 10%, 7d 70%. 7d at or above 50%'],
   ['UO06', 'meters not a list lifts nothing', fresh(10, 70), ov('7d'), POLICIES.hatchery, {}, 'Usage gate: 5h 10%, 7d 70%. 7d at or above 50%'],
@@ -1746,6 +2194,68 @@ for (const [id, label, state, files, legacy, payload, expect, stderrHas, policy]
 fs.rmSync(grantDir, { recursive: true, force: true });
 fs.rmSync(ovFile, { force: true });
 
+// SendMessage and a subagent caller. A send that would resume or message an agent is gated like an
+// Agent launch; a report to "main" and a message-less notify start no work and always pass; a
+// subagent's call (agent_id, agent_type in the payload) is judged like the main session's.
+// [id, label, tool, tool_input, extra payload, five-hour %, override, expected deny reason or null]
+{
+  const SEND = ' No resuming or messaging agents (SendMessage).';
+  const sendHold = HOLD_MSG.replace('Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report; what follows per meter: .claude/skills/handoff/hold.md.',
+    `Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report; what follows per meter: .claude/skills/handoff/hold.md.${SEND}`);
+  const sendStop = STOP_MSG.replace('end the turn.', `end the turn.${SEND}`);
+  const lift = { until: nowSec + 3600, reason: 'test: override lifts a send' };
+  const SM = [
+    ['UM01', 'SendMessage to a subagent name at HOLD', 'SendMessage', { to: 'worker', message: 'continue' }, {}, 55, undefined, sendHold],
+    ['UM02', 'SendMessage to "main" at HOLD', 'SendMessage', { to: 'main', message: 'done' }, {}, 55, undefined, null],
+    ['UM03', 'SendMessage with no message (notify only) at HOLD', 'SendMessage', { to: 'worker', notify_when_idle: true }, {}, 55, undefined, null],
+    ['UM04', 'SendMessage with an empty message at HOLD', 'SendMessage', { to: 'worker', message: '' }, {}, 55, undefined, null],
+    ['UM05', 'SendMessage to a subagent below HOLD', 'SendMessage', { to: 'worker', message: 'continue' }, {}, 20, undefined, null],
+    ['UM06', 'override lifts the SendMessage deny at HOLD', 'SendMessage', { to: 'worker', message: 'continue' }, {}, 55, lift, null],
+    ['UM07', 'SendMessage to a subagent at STOP, even with an override', 'SendMessage', { to: 'worker', message: 'continue' }, {}, 85, lift, sendStop],
+    ['UM08', 'SendMessage to "main" at STOP', 'SendMessage', { to: 'main', message: 'done' }, {}, 85, undefined, null],
+    ['UM09', 'Agent call from a subagent (agent_id) at HOLD', 'Agent', {}, { agent_id: 'a1b2', agent_type: 'coder' }, 55, undefined, HOLD_MSG],
+    ['UM10', 'SendMessage from a subagent (agent_id) at HOLD', 'SendMessage', { to: 'worker', message: 'continue' }, { agent_id: 'a1b2', agent_type: 'coder' }, 55, undefined, sendHold],
+    ['UM11', 'Agent call from a subagent with an override', 'Agent', {}, { agent_id: 'a1b2', agent_type: 'coder' }, 55, lift, null],
+    ['UM12', 'structured shutdown_request at HOLD', 'SendMessage', { to: 'worker', message: { type: 'shutdown_request' } }, {}, 55, undefined, null],
+    ['UM13', 'structured shutdown_response at HOLD', 'SendMessage', { to: 'worker', message: { type: 'shutdown_response', approve: true } }, {}, 55, undefined, null],
+    ['UM14', 'structured plan_approval_response at HOLD stays gated', 'SendMessage', { to: 'worker', message: { type: 'plan_approval_response', approve: true } }, {}, 55, undefined, sendHold],
+  ];
+  for (const [id, label, tool, input, extra, pct, override, expect] of SM) {
+    if (!selected(id)) continue;
+    fs.writeFileSync(stateFile, JSON.stringify(fresh(pct, 10)));
+    if (override === undefined) fs.rmSync(ovFile, { force: true }); else fs.writeFileSync(ovFile, JSON.stringify(override));
+    const policy = pct >= 80 ? deny80 : POLICIES.hatchery;
+    const r = run('usage-gate', gateInput(Object.assign({ tool_name: tool, tool_input: input }, extra)), gateEnv({ HOOK_POLICY_FILE: policy }));
+    let ok;
+    let detail;
+    if (expect === null) { ok = r.code === 0 && r.stdout === ''; detail = 'expected allow (exit 0, no stdout)'; }
+    else {
+      const d = parseDecision(r.stdout);
+      ok = r.code === 0 && !!d && d.decision === 'deny' && d.reason === expect;
+      detail = `expected reason ${JSON.stringify(expect)}`;
+    }
+    report(id, `${label} -> ${expect === null ? 'allow' : 'deny'}`, ok, detail, r.stdout);
+  }
+  // The payload's session has no file: the environment's CLAUDE_CODE_SESSION_ID is tried before failing open.
+  for (const [id, label, envSid, expect] of [
+    ['UM15', 'payload session has no file, the env session id has: HOLD denies', 'sess-env', sendHold],
+    ['UM16', 'payload session has no file, the env session id has none: fails open', 'sess-nofile', null],
+  ]) {
+    if (!selected(id)) continue;
+    fs.rmSync(stateDir, { recursive: true, force: true });
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.writeFileSync(stateFileFor('sess-env'), JSON.stringify(fresh(55, 10)));
+    fs.rmSync(ovFile, { force: true });
+    const r = run('usage-gate', gateInput({ tool_name: 'SendMessage', tool_input: { to: 'worker', message: 'go' }, session_id: 'sess-payload' }),
+      gateEnv({ HOOK_POLICY_FILE: POLICIES.hatchery, CLAUDE_CODE_SESSION_ID: envSid }));
+    let ok;
+    if (expect === null) ok = r.code === 0 && r.stdout === '';
+    else { const d = parseDecision(r.stdout); ok = r.code === 0 && !!d && d.decision === 'deny' && d.reason === expect; }
+    report(id, `${label} -> ${expect === null ? 'allow' : 'deny'}`, ok, 'expected ' + (expect === null ? 'allow' : 'the HOLD deny'), r.stdout);
+  }
+  fs.rmSync(ovFile, { force: true });
+}
+
 // The account pool (ADR 0011, usage.pool): asked only when the gate is about to deny at HOLD. The
 // command is [node, stub, fixture, ...flags] with the stub and fixtures in the scratch dir, never a
 // program on PATH; the missing-program case names one that does not exist. The session is a@ (file
@@ -1888,6 +2398,109 @@ fs.rmSync(ovFile, { force: true });
   }
 }
 
+// ---------- the finish keys, read by nothing (group UF; ADR 0027 item 5) ----------
+// Fixture finish-75.json: hold 50, fiveHour.finish 75, sevenDay.hold 97 and a pool stub (the UP
+// cases' stub, with a marker file that shows whether it ran; its list has no account, so a HOLD deny
+// ends in the no-room text). CLAUDE_PROJECT_DIR is a scratch tree whose .claude/settings.json carries
+// the gate's entry alone. The fields a lead's call once carried, agent_id "a1" and agent_type
+// "wave-lead", change nothing: the gate gives every caller today's HOLD text, byte for byte.
+const ufDir = path.join(scratch, 'uf');
+fs.mkdirSync(ufDir, { recursive: true });
+const UF_MARKER = path.join(ufDir, 'pool-ran');
+const UF_POOL = path.join(ufDir, 'pool-list.json');
+fs.writeFileSync(UF_POOL, JSON.stringify({ schemaVersion: 1, accounts: [] }));
+const F75_USAGE = { hold: 50, fiveHour: { finish: 75 }, sevenDay: { hold: 97 },
+  pool: { command: [NODE, path.join(scratch, 'pool-stub.js'), UF_POOL, '--marker', UF_MARKER] } };
+// finish-75.json, or a variant: each usage key given replaces the fixture's, a meter's object merged.
+function ufPolicy(name, usageExtra) {
+  const usage = Object.assign({}, HATCHERY_POLICY.usage, F75_USAGE);
+  for (const [k, val] of Object.entries(usageExtra || {})) {
+    const merge = val && typeof val === 'object' && !Array.isArray(val) && (k === 'fiveHour' || k === 'sevenDay');
+    usage[k] = merge ? Object.assign({}, usage[k], val) : val;
+  }
+  const f = path.join(ufDir, `${name}.json`);
+  fs.writeFileSync(f, JSON.stringify(Object.assign({}, HATCHERY_POLICY, { usage })));
+  return f;
+}
+const FINISH_75 = ufPolicy('finish-75');
+// The scratch tree: its settings.json carries the gate's entry alone.
+const ufTree = path.join(ufDir, 'tree');
+fs.mkdirSync(path.join(ufTree, '.claude'), { recursive: true });
+fs.writeFileSync(path.join(ufTree, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [
+  { matcher: 'Agent|Workflow|SendMessage', hooks: [{ type: 'command', command: 'node "${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/usage-gate.js"' }] }] } }));
+{
+  const LEAD = { agent_id: 'a1', agent_type: 'wave-lead' };
+  const AGENT_IN = { tool_name: 'Agent', tool_input: { subagent_type: 'coder', prompt: 'Read the brief and do the work.' } };
+  const SEND_IN = { tool_name: 'SendMessage', tool_input: { to: 'w7', message: 'Fix round 1: read the review file and write the response file.' } };
+  const POOL_TEXT = ' No other account has room (no pool readings) (this session\'s account not excluded); an override grant is still the lift (ADR 0006).';
+  const HOLD_F = HOLD_MSG + POOL_TEXT; // today's HOLD deny at 5h 55, 7d 10 under finish-75.json
+  const HOLD_ADVICE = 'Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report; what follows per meter: .claude/skills/handoff/hold.md.';
+  const SEND = ' No resuming or messaging agents (SendMessage).';
+  // One gate run. o: { five, seven, state, payload, policy }.
+  function ufRun(o) {
+    fs.rmSync(stateDir, { recursive: true, force: true });
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.writeFileSync(stateFile, JSON.stringify(o.state || fresh(o.five, o.seven === undefined ? 10 : o.seven)));
+    fs.rmSync(grantDir, { recursive: true, force: true });
+    fs.rmSync(ovFile, { force: true });
+    fs.rmSync(UF_MARKER, { force: true });
+    const r = run('usage-gate', gateInput(Object.assign({}, AGENT_IN, o.payload)),
+      gateEnv({ HOOK_POLICY_FILE: o.policy || FINISH_75, CLAUDE_PROJECT_DIR: ufTree }));
+    const d = parseDecision(r.stdout);
+    return { code: r.code, stdout: r.stdout, stderr: r.stderr, reason: d && d.decision === 'deny' ? d.reason : null, pool: fs.existsSync(UF_MARKER) };
+  }
+  const allowedR = (r) => r.code === 0 && r.stdout === '';
+  const uf = (id, label, fn) => {
+    if (!selected(id)) return;
+    const p = [];
+    try { fn(p); } catch (e) { p.push(`threw: ${e.message}`); }
+    report(id, label, p.length === 0, p.join('; '));
+  };
+  const same = (p, got, want, what) => { if (JSON.stringify(got) !== JSON.stringify(want)) p.push(`${what}: ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); };
+  const allows = (p, r, stderrHas, what) => {
+    if (!allowedR(r)) p.push(`${what}: expected allow, got exit ${r.code}, stdout ${r.stdout}`);
+    for (const s of [].concat(stderrHas || [])) if (!r.stderr.includes(s)) p.push(`${what}: stderr lacks ${JSON.stringify(s)}: ${r.stderr}`);
+  };
+
+  uf('UF01', 'agent_id "a1" and agent_type "wave-lead" on Agent and SendMessage at 5h 55 and 74 under finish 75: the deny the same call without them gets, pool advice included, no past HOLD on stderr', (p) => {
+    for (const [tool, input] of [['Agent', AGENT_IN], ['SendMessage', SEND_IN]]) {
+      for (const five of [55, 74]) {
+        const what = `${tool} at 5h ${five}`;
+        const want = `Usage gate: 5h ${five}%, 7d 10%. 5h at or above 50%: ${HOLD_ADVICE}${tool === 'SendMessage' ? SEND : ''} Lifting this early is the user's decision (docs/hatchery/decisions/0006-hook-policy-file.md).${POOL_TEXT}`;
+        const plain = ufRun({ five, payload: input });
+        const lead = ufRun({ five, payload: Object.assign({}, input, LEAD) });
+        same(p, [plain.reason, plain.pool], [want, true], `${what}, without the fields`);
+        same(p, [lead.reason, lead.pool], [want, true], `${what}, with them`);
+        if (lead.stderr.includes('past HOLD')) p.push(`${what}: stderr says past HOLD: ${lead.stderr}`);
+      }
+    }
+  });
+  uf('UF10', 'malformed: finish 40 under hold 50, finishAgents "any", a shared usage.finish: load() names it, the gate takes the base defaults (a lead gets HOLD at 55, stderr says so), git-guard denies git', (p) => {
+    const { load } = require('./policy');
+    for (const [name, extra, err] of [['uf10-below', { fiveHour: { finish: 40 } }, 'usage finish is below hold for the 5h meter'],
+      ['uf10-any', { finishAgents: 'any' }, 'usage.finishAgents has the wrong type or value ("any")'],
+      ['uf10-shared', { finish: 80 }, 'unknown key usage.finish']]) {
+      const f = ufPolicy(name, extra);
+      const l = load(f);
+      same(p, l.error, `${f}: ${err}`, `${name} load`);
+      const r = ufRun({ five: 55, payload: LEAD, policy: f });
+      same(p, r.reason, HOLD_MSG, `${name} gate`);
+      if (!r.stderr.includes(`${err}; using the base defaults.`)) p.push(`${name}: stderr ${r.stderr}`);
+      const g = run('git-guard', JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: repoMain, tool_input: { command: 'git status' } }),
+        envWith({ HOOK_POLICY_FILE: f, HOME: guardHome, USERPROFILE: guardHome }));
+      const d = parseDecision(g.stdout);
+      if (!(g.code === 0 && d && d.decision === 'deny' && d.reason.startsWith(`git-guard: ${PREFIX.policy}`))) p.push(`${name} git-guard: exit ${g.code}, ${g.stdout}`);
+    }
+  });
+  uf('UF14', 'the coordinator (no agent_id) at 5h 55: today\'s HOLD text; at 5h 80 and 20 as without the keys', (p) => {
+    same(p, ufRun({ five: 55 }).reason, HOLD_F, 'coordinator 55');
+    same(p, ufRun({ five: 80 }).reason, HOLD_F.replace('5h 55%', '5h 80%'), 'coordinator 80');
+    allows(p, ufRun({ five: 20 }), [], 'coordinator 20');
+  });
+  fs.rmSync(grantDir, { recursive: true, force: true });
+  fs.rmSync(ovFile, { force: true });
+}
+
 // ---------- statusline ----------
 // Runs .claude/statusline.js with a scratch HOME. The cache must merge per window and never lose
 // numbers to a refresh that carries no rate_limits.
@@ -2003,6 +2616,17 @@ for (const [id, label, stdin, policy, check] of S) {
     report(id, label, res === true, res, r.stdout);
   }
   fs.rmSync(slGrants, { recursive: true, force: true });
+}
+// A set finish shows nothing (ADR 0027): the meter reads "(hold 50)" or "(hold 50 stop 90)", never
+// " finish <n>", whether finish is above the hold or at it.
+if (selected('S56')) {
+  const a = statusline(rl(55, 10), FINISH_75).stdout;
+  const b = statusline(rl(55, 10), ufPolicy('finish-75-stop-90', { fiveHour: { deny: 90 } })).stdout;
+  const d = statusline(rl(55, 10), ufPolicy('finish-at-hold', { fiveHour: { finish: 50 } })).stdout;
+  report('S56', 'finish-75.json shows 5h 55% (hold 50) and 7d (hold 97); with a deny of 90 (hold 50 stop 90); with finish at the hold (hold 50); never finish',
+    a.includes('| 5h 55% (hold 50) ->') && a.includes('| 7d 10% (hold 97) ->') && b.includes('| 5h 55% (hold 50 stop 90) ->') &&
+    d.includes('| 5h 55% (hold 50) ->') && ![a, b, d].some((s) => s.includes('finish')),
+    [a, b, d].join(' / '), a);
 }
 // A cached window past its reset never shows its old number: a 5h window beside a live 7d one is
 // omitted (as on an account without a 5-hour limit), and with both past their reset both read n/a.
@@ -2525,16 +3149,16 @@ function fitnessDeps(root) {
       POLICIES.hatchery, 1, `${FIX} a imported twice\nclaude-check: 3 files, 1 FAIL\n`],
     ['CL05', 'a replacement file with no agreement section', { 'CLAUDE.md': '# T\n@.claude/agreement/a.md\n', '.claude/agreement/a.md': AG('a'), '.claude/project/z.md': 'Replaces nothing.\n' },
       POLICIES.hatchery, 1, 'FAIL .claude/project/z.md replaces no agreement section\nclaude-check: 2 files, 1 FAIL\n'],
-    ['CL06', '41-line CLAUDE.md', { 'CLAUDE.md': lines(41) }, POLICIES.hatchery, 1,
-      'FAIL CLAUDE.md: 41 lines, cap 40; lift: edit.capExempt naming CLAUDE.md\nclaude-check: 1 files, 1 FAIL\n'],
-    ['CL07', 'the same, edit.capExempt naming CLAUDE.md lifts it', { 'CLAUDE.md': lines(41) },
+    ['CL06', '41-line CLAUDE.md warns, exit 0 (ADR 0030)', { 'CLAUDE.md': lines(41) }, POLICIES.hatchery, 0,
+      'WARN CLAUDE.md: 41 lines; guideline 40. Move a rule to the agreement or project file it belongs in, a fact to docs/reference/; silence: edit.capExempt naming CLAUDE.md\nclaude-check: 1 files, 0 FAIL\n'],
+    ['CL07', 'the same, edit.capExempt naming CLAUDE.md silences it', { 'CLAUDE.md': lines(41) },
       scratchPolicy('cl-lift', { edit: { capExempt: ['CLAUDE.md'] } }), 0, 'claude-check: 1 files, 0 FAIL\n'],
-    ['CL08', 'the same, a pattern matching CLAUDE.md does not lift it', { 'CLAUDE.md': lines(41) },
-      scratchPolicy('cl-glob', { edit: { capExempt: ['*'] } }), 1,
-      'FAIL CLAUDE.md: 41 lines, cap 40; lift: edit.capExempt naming CLAUDE.md\nclaude-check: 1 files, 1 FAIL\n'],
+    ['CL08', 'the same, a pattern matching CLAUDE.md does not silence it', { 'CLAUDE.md': lines(41) },
+      scratchPolicy('cl-glob', { edit: { capExempt: ['*'] } }), 0,
+      'WARN CLAUDE.md: 41 lines; guideline 40. Move a rule to the agreement or project file it belongs in, a fact to docs/reference/; silence: edit.capExempt naming CLAUDE.md\nclaude-check: 1 files, 0 FAIL\n'],
     ['CL09', 'loads 191 lines; the handoff chain does not count', {
       'CLAUDE.md': `@docs/HANDOFF.md\n@.claude/agreement/a.md\n${lines(8)}`, '.claude/agreement/a.md': lines(181), 'docs/HANDOFF.md': `@handoff/s.md\n${lines(39)}`, 'docs/handoff/s.md': lines(40) },
-      POLICIES.hatchery, 1, 'FAIL CLAUDE.md: loads 191 lines, cap 190; lift: edit.capExempt naming CLAUDE.md\nclaude-check: 4 files, 1 FAIL\n'],
+      POLICIES.hatchery, 0, 'WARN CLAUDE.md: loads 191 lines; guideline 190. Move a procedure to a skill, a mechanism to docs/reference/, one pointer each; silence: edit.capExempt naming CLAUDE.md\nclaude-check: 4 files, 0 FAIL\n'],
     ['CL10', 'loads 190 lines is silent', { 'CLAUDE.md': `@.claude/agreement/a.md\n${lines(9)}`, '.claude/agreement/a.md': lines(180) },
       POLICIES.hatchery, 0, 'claude-check: 2 files, 0 FAIL\n'],
     ['CL11', 'unresolved imports: mid-line in CLAUDE.md, at hop 2, and in a stream the map does not import', {
@@ -2547,6 +3171,31 @@ function fitnessDeps(root) {
       POLICIES.hatchery, 0, 'info: 2 imports outside the repository, not counted: ~/.claude/mine.md, ../sibling/x.md\nclaude-check: 2 files, 0 FAIL\n'],
     ['CL16', 'a directory target is a FAIL (it loads nothing)', { 'CLAUDE.md': '# T\n@docs\n', 'docs/x.md': 'x\n' },
       POLICIES.hatchery, 1, 'FAIL CLAUDE.md: @docs resolves to docs, which is a directory\nclaude-check: 1 files, 1 FAIL\n'],
+    // ADR 0030 item 7: structure still fails, a size only warns; the last line counts FAIL lines only.
+    ['CL20', 'an unimported section and a 41-line CLAUDE.md: one FAIL, one WARN', { 'CLAUDE.md': `@.claude/agreement/a.md\n${lines(40)}`, '.claude/agreement/a.md': AG('a'), '.claude/agreement/b.md': AG('b') },
+      POLICIES.hatchery, 1, `${FIX} b neither imported nor replaced\nWARN CLAUDE.md: 41 lines; guideline 40. Move a rule to the agreement or project file it belongs in, a fact to docs/reference/; silence: edit.capExempt naming CLAUDE.md\nclaude-check: 2 files, 1 FAIL\n`],
+    ['CL21', 'the handoff files over 120 lines together warn, exit 0', {
+      'CLAUDE.md': '# T\n@docs/HANDOFF.md\n', 'docs/HANDOFF.md': `@handoff/a.md\n@handoff/b.md\n${lines(39)}`, 'docs/handoff/a.md': lines(40), 'docs/handoff/b.md': lines(40) },
+      POLICIES.hatchery, 0, 'WARN handoff total: 121 lines; guideline 120. Close a stream or trim, or move to the generated map (.claude/skills/handoff/split.md, Migrate).\nclaude-check: 4 files, 0 FAIL\n'],
+    // ADR 0030 items 4, 6 and 7: what the map loads, its stale lines, and no total for a marker map.
+    ['CL17', 'an @ map loading 6,001 bytes with its stream warns the migration, 0 FAIL', {
+      'CLAUDE.md': '# T\n@docs/HANDOFF.md\n', 'docs/HANDOFF.md': '# H\n@handoff/a.md\n', 'docs/handoff/a.md': sized(6001 - Buffer.byteLength('# H\n@handoff/a.md\n'), '# A\n') },
+      POLICIES.hatchery, 0, 'WARN docs/HANDOFF.md: loads 6001 bytes with the 1 files it imports; guideline 6000. Replace @handoff/ lines by the generated block (.claude/skills/handoff/split.md, Migrate).\nclaude-check: 3 files, 0 FAIL\n'],
+    ['CL17b', 'a single-file map of 6,000 bytes is silent at push (the hook spoke from 4,800)', {
+      'CLAUDE.md': '# T\n@docs/HANDOFF.md\n', 'docs/HANDOFF.md': sized(6000, '# H\n') },
+      POLICIES.hatchery, 0, 'claude-check: 2 files, 0 FAIL\n'],
+    ['CL17c', 'a single-file map of 6,001 bytes warns the trim', {
+      'CLAUDE.md': '# T\n@docs/HANDOFF.md\n', 'docs/HANDOFF.md': sized(6001, '# H\n') },
+      POLICIES.hatchery, 0, 'WARN docs/HANDOFF.md: loads 6001 bytes; guideline 6000. Close finished streams, shorten Summary: clauses, or trim the single file (.claude/skills/handoff/size.md).\nclaude-check: 2 files, 0 FAIL\n'],
+    ['CL18', 'a stale map line and a malformed summary are WARN lines, 0 FAIL, exit 0', {
+      'CLAUDE.md': '# T\n@docs/HANDOFF.md\n', 'docs/HANDOFF.md': genMap('- `docs/handoff/a.md`: active; old words', '- `docs/handoff/b.md`: ?'),
+      'docs/handoff/a.md': streamOf('active; a'), 'docs/handoff/b.md': streamOf('paused; b') },
+      POLICIES.hatchery, 0, 'WARN docs/HANDOFF.md: the line for docs/handoff/a.md is not what the stream generates; run: node .claude/hooks/handoff-map.js\n' +
+        'WARN docs/handoff/b.md: Summary state "paused" is not one of active, waiting on owner, blocked, idle; the map shows ?\nclaude-check: 4 files, 0 FAIL\n'],
+    ['CL19', 'a marker map whose streams total over 120 lines prints no total', Object.assign({
+      'CLAUDE.md': '# T\n@docs/HANDOFF.md\n', 'docs/HANDOFF.md': genMap('- `docs/handoff/a.md`: active; a', '- `docs/handoff/b.md`: active; b', '- `docs/handoff/c.md`: active; c') },
+      ...['a', 'b', 'c'].map((s) => ({ [`docs/handoff/${s}.md`]: streamOf(`active; ${s}`, lines(32)) }))),
+      POLICIES.hatchery, 0, 'claude-check: 5 files, 0 FAIL\n'],
     ['CL12', 'a malformed policy fails loudly', { 'CLAUDE.md': '# T\n' }, scratchPolicy('cl-bad', '{ nope'), 1,
       (out) => /^FAIL policy: .+\nclaude-check: 0 files, 1 FAIL\n$/.test(out) || 'expected one "FAIL policy: ..." line and the sentinel'],
   ];
@@ -2587,7 +3236,7 @@ function fitnessDeps(root) {
   }
 }
 
-// ---------- ownership.js, the update helper (group O) and the agreement cap (group A; ADR 0016) ----------
+// ---------- ownership.js, the update helper (group O) and the agreement checks (group A; ADR 0016, ADR 0030) ----------
 // Lines follow the ADR 0013 contract for O1 and A1, which read this repository (like F1); O2 to O7
 // run on scratch repositories whose commits stand in for base commits. The helper reads the map at
 // --ref through git and the policy through the scratch tree's own copy of policy.js.
@@ -2614,13 +3263,45 @@ function fitnessDeps(root) {
     }
   }
   if (selected('A1')) {
-    if (hasHatcheryRemote) contract('A1', 'SKIP', 'agreement: a hatchery remote exists; the cap is Hatchery\'s');
+    if (hasHatcheryRemote) contract('A1', 'SKIP', 'agreement: a hatchery remote exists; the guideline is Hatchery\'s');
     else {
       const files = [];
       const walk = (d) => { let es = []; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { return; } for (const e of es) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (e.isFile()) files.push(p); } };
       walk(path.join(ROOT, '.claude', 'agreement'));
       const n = files.reduce((t, f) => t + (fs.readFileSync(f, 'utf8').match(/\n/g) || []).length, 0);
-      if (n <= 150) contract('A1', 'PASS', 'agreement'); else contract('A1', 'FAIL', `agreement: ${n} lines, cap 150; lift: ADR amendment (architect)`);
+      if (n <= 150) contract('A1', 'PASS', 'agreement'); else contract('A1', 'WARN', `agreement: ${n} lines; guideline 150. Move a mechanism to docs/hatchery/reference/ or a procedure to a skill`);
+    }
+  }
+  // A2 (ADR 0030 item 11): the per-meter HOLD and STOP rows live in hold.md; the loaded gating rule
+  // and the default deny both point there, so the wait of ADR 0022 does not hang on one pointer.
+  if (selected('A2')) {
+    if (hasHatcheryRemote) contract('A2', 'SKIP', 'hold: a hatchery remote exists; the check is Hatchery\'s');
+    else {
+      const HOLD_FILE = '.claude/skills/handoff/hold.md';
+      let gating = '';
+      try { gating = fs.readFileSync(path.join(ROOT, '.claude', 'agreement', 'usage-gating.md'), 'utf8'); } catch (_) { /* reported below */ }
+      const missing = [];
+      if (!gating.includes(HOLD_FILE)) missing.push(`.claude/agreement/usage-gating.md does not name ${HOLD_FILE}`);
+      if (!fs.existsSync(path.join(ROOT, ...HOLD_FILE.split('/')))) missing.push(`${HOLD_FILE} does not exist`);
+      if (!require('./policy').DEFAULTS.usage.holdAdvice.includes(HOLD_FILE)) missing.push(`the default usage.holdAdvice does not name ${HOLD_FILE}`);
+      if (missing.length === 0) contract('A2', 'PASS', 'hold');
+      else contract('A2', 'FAIL', `hold: ${missing.join('; ')}; lift: ADR 0030 item 11`);
+    }
+  }
+  // A3 (ADR 0030 item 10): a file in .claude/rules/ without paths: loads in every session, so every
+  // .claude/rules/*.md opens with frontmatter holding a paths: key.
+  if (selected('A3')) {
+    if (hasHatcheryRemote) contract('A3', 'SKIP', 'rules: a hatchery remote exists; the check is Hatchery\'s');
+    else {
+      const dir = path.join(ROOT, '.claude', 'rules');
+      let names = [];
+      try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.md')).sort(); } catch (_) { /* no rules directory: nothing loads */ }
+      const bad = names.filter((n) => {
+        const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(fs.readFileSync(path.join(dir, n), 'utf8'));
+        return !m || !/^paths:/m.test(m[1]);
+      });
+      if (bad.length === 0) contract('A3', 'PASS', 'rules');
+      else contract('A3', 'FAIL', `rules: ${bad.map((n) => '.claude/rules/' + n).join(', ')} has no paths: frontmatter and loads in every session; lift: add paths:, or move it to docs/hatchery/reference/`);
     }
   }
 
@@ -2786,8 +3467,8 @@ function fitnessDeps(root) {
       const a = pe('CLAUDE.md');
       const b = pe('docs/HANDOFF.md');
       const d = parseDecision(b.out);
-      report('O14', 'post-edit exits 0 with imports.js deleted; the import checks drop, the handoff cap still warns',
-        a.code === 0 && a.out === '' && b.code === 0 && !!d && d.context === 'post-edit: docs/HANDOFF.md is 41 lines; cap is 40. Move detail to docs/ideas/ or a finding.',
+      report('O14', 'post-edit exits 0 with imports.js deleted; the import checks drop, the handoff 40 still warns',
+        a.code === 0 && a.out === '' && b.code === 0 && !!d && d.context === 'post-edit: docs/HANDOFF.md is 41 lines; guideline 40. Trim it, or split the stream (.claude/skills/handoff/size.md).',
         `CLAUDE.md: exit ${a.code} ${JSON.stringify(a.out)}; HANDOFF: exit ${b.code} ${JSON.stringify(b.out)}`);
     }
   }
@@ -2956,9 +3637,12 @@ function AG0(s) { return `## ${s}\n\nRule text.\n`; }
   };
   const OPERATOR = {
     'docs/operator/README.md': '# Steps only the owner can take\n\nNo marker here.\n',
-    'docs/operator/2026-03-01-h1.md': '\n**Opening line.**\n\n# Run the thing\n',
+    'docs/operator/2026-03-01-h1.md': '\n# Run the thing\n\nMore.\n',
     'docs/operator/2026-03-02-first-line.md': '\n**Install the key.** It waits on the owner.\n\nMore.\n',
     'docs/operator/2026-03-03-empty.md': '',
+    'docs/operator/2026-03-04-fenced.md': '\n**Back up the tree.** Outside the working tree.\n\n```\n# check it took\ncp -r . ../backup\n```\n\n1. Backup, outside the working tree.\n2. Verify.\n',
+    'docs/operator/2026-03-05-plain.md': '\nJust words, no bold.\n\n# Later heading\n',
+    'docs/operator/2026-03-06-blank-bold.md': '\n**  **\n\n# Heading after blank bold\n',
   };
   const qRoot = path.join(scratch, 'queue');
   putQ(qRoot, Object.assign({}, FINDINGS, IDEAS, OPERATOR));
@@ -2984,7 +3668,10 @@ function AG0(s) { return `## ${s}\n\nRule text.\n`; }
     'queue-list: 2026-02-07-foreign.md: frontmatter is "status"; allowed: date, kind, related\n' +
     'queue-list: 2026-02-08-empty.md: title missing; allowed: a # heading or a first line\n' +
     'queue-list: 2026-02-08-empty.md: kind missing; allowed: bug, feature, question, chore\n';
-  const I_UNTRIAGED = '2026-02-05-untriaged.md\tbug\tuntriaged\tUntriaged one\n';
+  // The ideas columns after block (ADR 0026): rest, offered, recurrences, news, uses; none of the
+  // fixtures above carries an entry, a rest or an offer.
+  const NONE = 'false\tfalse\t0\t0\t0';
+  const I_UNTRIAGED = `2026-02-05-untriaged.md\tbug\tuntriaged\t${NONE}\tUntriaged one\n`;
   const O_ERR = 'queue-list: 2026-03-03-empty.md: title missing; allowed: a # heading or a first line\n';
 
   if (selected('Q01')) {
@@ -3011,14 +3698,14 @@ function AG0(s) { return `## ${s}\n\nRule text.\n`; }
   }
   if (selected('Q04')) {
     const r = ql(qRoot, ['ideas']);
-    const out = '2026-02-01-plan.md\tfeature\tplan\tPlan one\n' +
-      '2026-02-02-question.md\tquestion\tquestion\tQuestion one\n' +
-      '2026-02-03-answered.md\tquestion\tanswered\tAnswered one\n' +
-      '2026-02-04-waits.md\tchore\twaits\tWaits one\n' +
+    const out = `2026-02-01-plan.md\tfeature\tplan\t${NONE}\tPlan one\n` +
+      `2026-02-02-question.md\tquestion\tquestion\t${NONE}\tQuestion one\n` +
+      `2026-02-03-answered.md\tquestion\tanswered\t${NONE}\tAnswered one\n` +
+      `2026-02-04-waits.md\tchore\twaits\t${NONE}\tWaits one\n` +
       I_UNTRIAGED +
-      '2026-02-06-kind-idea.md\t?\tuntriaged\tKind idea\n' +
-      '2026-02-07-foreign.md\tfeature\t?\tForeign\n' +
-      '2026-02-08-empty.md\t?\tuntriaged\t?\n';
+      `2026-02-06-kind-idea.md\t?\tuntriaged\t${NONE}\tKind idea\n` +
+      `2026-02-07-foreign.md\tfeature\t?\t${NONE}\tForeign\n` +
+      `2026-02-08-empty.md\t?\tuntriaged\t${NONE}\t?\n`;
     qcase('Q04', 'ideas text: plan, question, answered, waits, untriaged (a fenced Plan: is no block); kind: idea is ?; a foreign key makes block ?; empty file ? in title and kind',
       expectRun(r, { code: 0, out, err: I_ERR }), r.out);
   }
@@ -3040,8 +3727,15 @@ function AG0(s) { return `## ${s}\n\nRule text.\n`; }
   }
   if (selected('Q07')) {
     const r = ql(qRoot, ['operator']);
-    const out = '2026-03-01-h1.md\tRun the thing\n2026-03-02-first-line.md\t**Install the key.** It waits on the owner.\n2026-03-03-empty.md\t?\n';
-    qcase('Q07', 'operator: the H1 title, the first-line title, ? for the empty file', expectRun(r, { code: 0, out, err: O_ERR }), r.out);
+    const out = '2026-03-01-h1.md\tRun the thing\n2026-03-02-first-line.md\tInstall the key.\n2026-03-03-empty.md\t?\n' +
+      '2026-03-04-fenced.md\tBack up the tree.\n2026-03-05-plain.md\tLater heading\n' +
+      '2026-03-06-blank-bold.md\tHeading after blank bold\n';
+    const lateRoot = path.join(scratch, 'queue-late-heading');
+    putQ(lateRoot, { 'docs/ideas/2026-02-09-late.md': `${fm('date: 2026-02-09\nkind: bug')}\n\nIntro words.\n\n# Late heading\n` });
+    const late = ql(lateRoot, ['ideas']);
+    qcase('Q07', 'operator: the first bold line unbolded (past a fenced # comment and a list); no bold line keeps the H1 or first-line title; ? for the empty file; an idea heading after a blank line still lists',
+      [...expectRun(r, { code: 0, out, err: O_ERR }, 'operator'),
+        ...expectRun(late, { code: 0, out: `2026-02-09-late.md\tbug\tuntriaged\t${NONE}\tLate heading\n`, err: '' }, 'idea')], r.out + late.out);
   }
   if (selected('Q08')) {
     const r = ql(qRoot, ['findings', '--markdown']);
@@ -3049,7 +3743,11 @@ function AG0(s) { return `## ${s}\n\nRule text.\n`; }
       '| `2026-01-01-open.md` | open | Open one |\n| `2026-01-02-resolved.md` | resolved | Resolved one |\n' +
       '| `2026-01-03-superseded.md` | superseded | Superseded one |\n| `2026-01-05-Nofm.md` | ? | No frontmatter |\n' +
       '| `2026-01-05-done.md` | ? | Done one |\n';
-    qcase('Q08', '--markdown: a header row and one | `<file>` | row per file', expectRun(r, { code: 0, out, err: F_ERR }), r.out);
+    const m = ql(qRoot, ['ideas', '--markdown', '--untriaged']);
+    const mOut = '| File | Kind | Block | Rest | Offered | Recurrences | News | Uses | Title |\n|---|---|---|---|---|---|---|---|---|\n' +
+      '| `2026-02-05-untriaged.md` | bug | untriaged | false | false | 0 | 0 | 0 | Untriaged one |\n';
+    qcase('Q08', '--markdown: a header row and one | `<file>` | row per file; ideas carry the ADR 0026 columns before the title',
+      [...expectRun(r, { code: 0, out, err: F_ERR }, 'findings'), ...expectRun(m, { code: 0, out: mOut, err: I_ERR }, 'ideas')], r.out + m.out);
   }
   if (selected('Q09')) {
     const p = [];
@@ -3129,7 +3827,115 @@ function AG0(s) { return `## ${s}\n\nRule text.\n`; }
       ...expectHook(qRoot, 'docs/operator/2026-03-01-h1.md', 'post-edit: docs/operator/2026-03-01-h1.md is not listed in operator/README.md. Add one line.', path.join(dir, 'post-edit.js')),
     ]);
   }
+  // ---------- the entry fields and placement warnings (ADR 0026, 0026-brainstorm-contract.md section 2) ----------
+  // Q14's files are clean (no warning); Q15 to Q17 each carry one misplaced entry, line numbers as in
+  // the file (frontmatter included). Both roots carry the marker, for the hook case Q18.
+  const ENTRY_ROOT = path.join(scratch, 'queue-entries');
+  const PLACE_ROOT = path.join(scratch, 'queue-placement');
+  const REST = 'Waits: at rest — "not now" (the owner, 2026-02-09)';
+  const OFFER_Q = 'Question: offered 2026-02-10 and not answered: record, record at rest, fold into a named file, or no?';
+  const SOURCE = 'Source: coordinator (claude-opus-5-5), a triage; offered 2026-02-10, not yet answered by the owner; not sanity-checked.';
+  putQ(ENTRY_ROOT, {
+    'docs/ideas/README.md': `# Ideas\n\n${MK('ideas')}\n`,
+    'docs/ideas/2026-02-09-rest.md': `${fm('date: 2026-02-09\nkind: feature')}\n# Rest one\n\n${REST}\n`,
+    'docs/ideas/2026-02-10-offer.md': `${fm('date: 2026-02-10\nkind: feature')}\n# Offer one\n\n${SOURCE}\n\n${OFFER_Q}\nAnswer:\n`,
+    'docs/ideas/2026-02-11-offer-answered.md': `${fm('date: 2026-02-11\nkind: feature')}\n# Offer answered\n\n${SOURCE}\n\n${OFFER_Q}\nAnswer: record.\n`,
+    'docs/ideas/2026-02-12-entries.md': `${fm('date: 2026-02-12\nkind: feature')}\n# Entries one\n\nBody.\n\n` +
+      'Came up again: 2026-02-12, the owner, a spark.\nCame up again: 2026-02-13, a report (claude-opus-5-5), a wave close.\n' +
+      'New: 2026-02-14, coordinator (claude-opus-5-5): a narrower scope.\nUse: 2026-02-15, coordinator (claude-opus-5-5): the listing.\n\n' +
+      'Plan: build it in one pass.\n',
+    'docs/ideas/2026-02-13-fenced.md': `${fm('date: 2026-02-13\nkind: chore')}\n# Fenced one\n\n\`\`\`\nCame up again: x\nNew: x\nUse: x\n\`\`\`\n`,
+  });
+  const W1 = 'entry below the block (move it above; a line under a blank Answer: reads as the answer)';
+  const W2 = 'entry not followed by a blank line or another entry (one physical line; a wrapped line that starts with a block word opens a block)';
+  const PLACE = {
+    q15: '2026-02-20-below-answer.md', // line 11: a New: under a blank Answer:
+    q16: '2026-02-21-wrapped.md', // line 10: a New: wrapping onto a Plan: line, no block before it
+    q17: '2026-02-22-rest-wrapped.md', // line 10: under Waits: at rest, a Use: wrapping onto a Plan: line
+  };
+  putQ(PLACE_ROOT, {
+    'docs/ideas/README.md': `# Ideas\n\n${MK('ideas')}\n`,
+    [`docs/ideas/${PLACE.q15}`]: `${fm('date: 2026-02-20\nkind: question')}\n# Below answer\n\nQuestion: which shape?\nAnswer:\n\nNew: 2026-02-21, coordinator (claude-opus-5-5): a later angle.\n`,
+    [`docs/ideas/${PLACE.q16}`]: `${fm('date: 2026-02-21\nkind: feature')}\n# Wrapped\n\nBody.\n\nNew: 2026-02-22, coordinator (claude-opus-5-5): a scope that runs long and wraps\nPlan: onto a second line that reads as a block.\n`,
+    [`docs/ideas/${PLACE.q17}`]: `${fm('date: 2026-02-22\nkind: feature')}\n# Rest wrapped\n\n${REST}\n\nUse: 2026-02-23, coordinator (claude-opus-5-5): a use that runs long and wraps\nPlan: onto a line that reads as a block.\n`,
+  });
+  const PLACE_WARN = {
+    q15: [[11, W1]],
+    q16: [[10, W2]],
+    q17: [[10, W1], [10, W2]],
+  };
+  const placeErr = (k) => PLACE_WARN[k].map(([n, t]) => `queue-list: ${PLACE[k]}: line ${n}: ${t}\n`).join('');
+  const jsonRows = (r, p) => { try { return JSON.parse(r.out); } catch (e) { p.push(`stdout is not JSON: ${e.message}`); return []; } };
+  // Compares the named fields of the row for file; a missing row is a problem.
+  const expectRow = (rows, file, want, p) => {
+    const row = rows.find((x) => x.file === file);
+    if (!row) { p.push(`${file}: no row`); return; }
+    for (const [k, v] of Object.entries(want)) if (row[k] !== v) p.push(`${file}: ${k} ${JSON.stringify(row[k])}, expected ${JSON.stringify(v)}`);
+  };
+  // The ADR 0026 run on the placement root: each case checks its file's row and its own stderr lines.
+  const placeCase = (k, want) => {
+    const r = ql(PLACE_ROOT, ['ideas', '--json']);
+    const p = expectRun(r, { code: 0 });
+    expectRow(jsonRows(r, p), PLACE[k], want, p);
+    const mine = r.err.split('\n').filter((l) => l.includes(`: ${PLACE[k]}: `)).map((l) => `${l}\n`).join('');
+    if (mine !== placeErr(k)) p.push(`stderr for ${PLACE[k]} ${JSON.stringify(mine)}, expected ${JSON.stringify(placeErr(k))}`);
+    return { r, p };
+  };
+
   if (selected('Q14')) {
+    const r = ql(ENTRY_ROOT, ['ideas', '--json']);
+    const p = expectRun(r, { code: 0, err: '' });
+    const rows = jsonRows(r, p);
+    const fields = ['file', 'kind', 'block', 'rest', 'offered', 'recurrences', 'news', 'uses', 'title'];
+    if (rows.length > 0 && JSON.stringify(Object.keys(rows[0])) !== JSON.stringify(fields)) p.push(`fields ${JSON.stringify(Object.keys(rows[0]))}, expected ${JSON.stringify(fields)}`);
+    expectRow(rows, '2026-02-09-rest.md', { block: 'waits', rest: true, offered: false }, p);
+    expectRow(rows, '2026-02-10-offer.md', { block: 'question', offered: true, rest: false }, p);
+    expectRow(rows, '2026-02-11-offer-answered.md', { block: 'answered', offered: true }, p);
+    expectRow(rows, '2026-02-12-entries.md', { block: 'plan', recurrences: 2, news: 1, uses: 1 }, p);
+    expectRow(rows, '2026-02-13-fenced.md', { block: 'untriaged', recurrences: 0, news: 0, uses: 0 }, p);
+    const old = ql(qRoot, ['ideas', '--json']);
+    const oldRows = jsonRows(old, p);
+    expectRow(oldRows, '2026-02-04-waits.md', { block: 'waits', rest: false }, p);
+    expectRow(oldRows, '2026-02-02-question.md', { block: 'question', offered: false }, p);
+    expectRow(oldRows, '2026-02-07-foreign.md', { block: '?', rest: false, offered: false }, p);
+    p.push(...expectRun(ql(ENTRY_ROOT, ['ideas', '--check']), { code: 0, err: '' }, 'clean --check'));
+    p.push(...expectRun(ql(qRoot, ['ideas', '--check']), { code: 1, err: I_ERR }, 'problem --check'));
+    qcase('Q14', 'ideas --json: rest, offered and the entry counts; a trigger Waits: and a plain Question: read false; fenced entries count 0; clean files warn nothing; --check as before', p, r.out);
+  }
+  if (selected('Q15')) {
+    const { r, p } = placeCase('q15', { block: 'answered', news: 1 });
+    p.push(...expectRun(ql(PLACE_ROOT, ['ideas', '--check']), { code: 0 }, '--check'));
+    // A filter hides rows, never warnings: --untriaged keeps no row here, every warning still prints.
+    p.push(...expectRun(ql(PLACE_ROOT, ['ideas', '--untriaged']), { code: 0, out: '', err: placeErr('q15') + placeErr('q16') + placeErr('q17') }, '--untriaged'));
+    // A problem and a warning in one file (its own root, so the --check above stays 0): exit 1 from
+    // the problem alone, the problem line before the warning.
+    const mixedRoot = path.join(scratch, 'queue-mixed');
+    const mixed = '2026-02-23-mixed.md';
+    putQ(mixedRoot, { [`docs/ideas/${mixed}`]: `${fm('date: 2026-02-23\nkind: idea')}\n# Mixed\n\nPlan: x\n\nNew: 2026-02-24, coordinator (claude-opus-5-5): below the block.\n` });
+    p.push(...expectRun(ql(mixedRoot, ['ideas', '--check']), { code: 1,
+      err: `queue-list: ${mixed}: kind is "idea"; allowed: bug, feature, question, chore\nqueue-list: ${mixed}: line 10: ${W1}\n` }, 'problem and warning'));
+    qcase('Q15', 'a New: below a blank Answer: warns W1 with its line; block still answered; --check exit unchanged (0, no problem in the tree); warnings print under --untriaged; beside a problem, the problem line first and --check 1', p, r.out);
+  }
+  if (selected('Q16')) {
+    const { r, p } = placeCase('q16', { block: 'plan', news: 1 });
+    qcase('Q16', 'a New: wrapping onto a Plan: line, no block before it: W2 only; block plan', p, r.out);
+  }
+  if (selected('Q17')) {
+    const { r, p } = placeCase('q17', { block: 'plan', rest: false, uses: 1 });
+    qcase('Q17', 'under Waits: at rest, a Use: wrapping onto a Plan: line: W1 and W2; block plan, rest false', p, r.out);
+  }
+  if (selected('Q18')) {
+    const hookLine = (k) => PLACE_WARN[k].map(([n, t]) => `post-edit: docs/ideas/${PLACE[k]} line ${n}: ${t}. See the brainstorm skill.`).join('\n');
+    qcase('Q18', 'hook, valid marker: the post-edit line per placement warning of the Q15 to Q17 files; the clean Q14 file prints none', [
+      ...expectHook(PLACE_ROOT, `docs/ideas/${PLACE.q15}`, hookLine('q15')),
+      ...expectHook(PLACE_ROOT, `docs/ideas/${PLACE.q16}`, hookLine('q16')),
+      ...expectHook(PLACE_ROOT, `docs/ideas/${PLACE.q17}`, hookLine('q17')),
+      ...expectHook(ENTRY_ROOT, 'docs/ideas/2026-02-12-entries.md', null),
+    ]);
+  }
+
+  // Q19 to Q22 were Q14 to Q17 before ADR 0026, whose contract names Q14 to Q18; same cases, new ids.
+  if (selected('Q19')) {
     // A directory cannot be made unreadable portably, so the wrapper stubs fs.readFileSync for one file.
     const root = path.join(scratch, 'queue-unreadable');
     putQ(root, {
@@ -3141,37 +3947,37 @@ function AG0(s) { return `## ${s}\n\nRule text.\n`; }
       "fs.readFileSync = function (p, ...a) {\n  if (String(p).endsWith('locked.md')) { const e = new Error('denied'); e.code = 'EACCES'; throw e; }\n  return real.call(this, p, ...a);\n};\n" +
       "process.argv.splice(1, 1, process.argv[2]);\nprocess.argv.splice(2, 1);\nrequire('module')._load(process.argv[1], null, true);\n");
     const s = spawnSync(NODE, [wrap, QL, 'findings'], { cwd: root, encoding: 'utf8', timeout: 30000 });
-    qcase('Q14', 'an unreadable file: the others still listed, one unreadable line on stderr, exit 2, no stack trace',
+    qcase('Q19', 'an unreadable file: the others still listed, one unreadable line on stderr, exit 2, no stack trace',
       expectRun({ code: s.status, out: s.stdout || '', err: s.stderr || '' }, { code: 2, out: '2026-01-01-open.md\topen\tOpen one\n', err: 'queue-list: 2026-01-02-locked.md: unreadable (EACCES)\n' }), s.stdout);
   }
-  if (selected('Q15')) {
+  if (selected('Q20')) {
     const root = path.join(scratch, 'queue-crlf');
     putQ(root, {
       'docs/findings/README.md': '# Findings\r\n\r\n' + MK('findings') + '\r\n',
       'docs/findings/2026-01-05-done.md': FINDINGS['docs/findings/2026-01-05-done.md'],
     });
     const rel = 'docs/findings/2026-01-05-done.md';
-    qcase('Q15', 'hook, CRLF marker README: the marker is valid, the ? warning shows and no index warning',
+    qcase('Q20', 'hook, CRLF marker README: the marker is valid, the ? warning shows and no index warning',
       expectHook(root, rel, wouldList(rel, 'status is "done"; allowed: open, resolved, superseded', 'findings')));
   }
-  if (selected('Q16')) {
+  if (selected('Q21')) {
     // A scratch copy of the hooks with no queue-list.js at all.
-    const dir = path.join(scratch, 'hooks-q16');
+    const dir = path.join(scratch, 'hooks-q21');
     fs.mkdirSync(dir, { recursive: true });
     for (const f of ['post-edit.js', 'policy.js', 'imports.js']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
     const rel = 'docs/findings/2026-01-05-done.md';
-    qcase('Q16', 'hook, valid marker, queue-list.js deleted: the did-not-load line, no index warning',
+    qcase('Q21', 'hook, valid marker, queue-list.js deleted: the did-not-load line, no index warning',
       expectHook(qRoot, rel, "post-edit: queue-list.js did not load; " + rel + " was not checked.", path.join(dir, 'post-edit.js')));
   }
-  if (selected('Q17')) {
+  if (selected('Q22')) {
     const root = path.join(scratch, 'queue-answer');
     putQ(root, {
       'docs/ideas/2026-02-01-same-line.md': fm('date: 2026-02-01\nkind: question') + '\n# Same line\n\nQuestion: which? Answer: the first.\n',
       'docs/ideas/2026-02-02-no-answer.md': fm('date: 2026-02-02\nkind: question') + '\n# No answer\n\nQuestion: which shape?\n',
     });
     const r = ql(root, ['ideas']);
-    qcase('Q17', 'ideas: Answer: text on the Question: line is no answer, and a Question: with no Answer: line, both read question',
-      expectRun(r, { code: 0, out: '2026-02-01-same-line.md\tquestion\tquestion\tSame line\n2026-02-02-no-answer.md\tquestion\tquestion\tNo answer\n', err: '' }), r.out);
+    qcase('Q22', 'ideas: Answer: text on the Question: line is no answer, and a Question: with no Answer: line, both read question',
+      expectRun(r, { code: 0, out: `2026-02-01-same-line.md\tquestion\tquestion\t${NONE}\tSame line\n2026-02-02-no-answer.md\tquestion\tquestion\t${NONE}\tNo answer\n`, err: '' }), r.out);
   }
 }
 
@@ -3447,6 +4253,140 @@ setTimeout(() => process.exit(0), 60000);
     try { got = JSON.parse(r.stdout.slice(r.stdout.indexOf('\n') + 1)).git.integrate; } catch (_) { /* not printed */ }
     report(id, `policy.js prints git.integrate for ${id === 'LIVE05' ? 'an absent file' : 'policy.examples/task-branches.json'}`,
       r.status === 0 && JSON.stringify(got) === JSON.stringify(want), `exit ${r.status}, integrate ${JSON.stringify(got)}, want ${JSON.stringify(want)}`, r.stdout);
+  }
+}
+
+// ---------- the policy-schema compatibility check (group PS; ADR 0013, ADR 0025 item 12, 0025-lead-contract.md section 2) ----------
+// PS1 reads this repository's .claude/hooks/policy.schema.json against `policy.js --schema` and
+// prints the ADR 0013 line form, PASS PS1 schema or FAIL PS1 schema: <problems>; <lift>, after
+// checking the comparison itself on altered copies of the schema (a self-test failure is a FAIL).
+// PS2 loads every file in policy.examples/ and the fixture pre-0025.json (every key of the schema as
+// it stood before ADR 0025, none at its base value) and reads each value back; PS3 runs the gate
+// under that fixture, a lead's payload against the same payload without agent_id.
+{
+  const { load, schemaKeys } = require('./policy');
+  const LIFT = 'a promised key (ADR 0013); lift: an ADR with a Migration table, then regenerate policy.schema.json in that commit';
+  // recorded and current are { "<dotted key>": { type, default } }; one problem per key.
+  const schemaProblems = (recorded, current) => {
+    const out = [];
+    for (const k of Object.keys(recorded)) {
+      const c = current[k];
+      if (!c) out.push(`${k} removed`);
+      else if (c.type !== recorded[k].type) out.push(`${k} retyped`);
+      else if (c.type !== 'text' && JSON.stringify(c.default) !== JSON.stringify(recorded[k].default)) out.push(`${k} default changed`);
+    }
+    for (const k of Object.keys(current)) if (!Object.prototype.hasOwnProperty.call(recorded, k)) out.push(`${k} not recorded`);
+    return out;
+  };
+  const psLine = (problems) => (problems.length ? `FAIL PS1 schema: ${problems.join(', ')}; ${LIFT}` : 'PASS PS1 schema');
+  if (selected('PS1')) {
+    let got;
+    try {
+      const r = spawnSync(NODE, [path.join(HOOKS, 'policy.js'), '--schema'], { encoding: 'utf8', timeout: 30000 });
+      if (r.status !== 0) throw new Error(`policy.js --schema exited ${r.status} (${(r.stderr || '').trim()})`);
+      const current = JSON.parse(r.stdout);
+      // Each altered value is derived from the current one, so no change to a base value or a type can
+      // make an alteration equal the schema it tests.
+      const alt = (fn) => { const c = JSON.parse(JSON.stringify(current)); fn(c); return c; };
+      const hold = current['usage.hold'];
+      const otherType = hold.type === 'seconds' ? 'percent' : 'seconds';
+      const otherHold = hold.default === 1 ? 2 : 1;
+      const textKey = Object.keys(current).find((k) => current[k].type === 'text'); // a text default is not compared
+      const selfTest = [
+        [alt((c) => { c['usage.gone'] = { type: 'percent', default: 1 }; }), `FAIL PS1 schema: usage.gone removed; ${LIFT}`],
+        [alt((c) => { c['usage.hold'].type = otherType; }), `FAIL PS1 schema: usage.hold retyped; ${LIFT}`],
+        [alt((c) => { c['usage.hold'].default = otherHold; }), `FAIL PS1 schema: usage.hold default changed; ${LIFT}`],
+        ...(textKey ? [[alt((c) => { c[textKey].default = `${c[textKey].default} (reworded)`; }), 'PASS PS1 schema']] : []),
+        [alt((c) => { delete c['usage.finishAgents']; }), `FAIL PS1 schema: usage.finishAgents not recorded; ${LIFT}`],
+      ];
+      const wrong = selfTest.map(([rec, want]) => [psLine(schemaProblems(rec, current)), want]).find(([g, w]) => g !== w);
+      if (wrong) throw new Error(`the check's self-test gave ${JSON.stringify(wrong[0])}, expected ${JSON.stringify(wrong[1])}`);
+      let file;
+      try { file = JSON.parse(fs.readFileSync(path.join(HOOKS, 'policy.schema.json'), 'utf8')); } catch (e) { throw new Error(`.claude/hooks/policy.schema.json does not read (${e.code || e.message})`); }
+      if (!file || typeof file.keys !== 'object' || file.keys === null || Array.isArray(file.keys)) throw new Error('.claude/hooks/policy.schema.json has no "keys" object');
+      got = psLine(schemaProblems(file.keys, current));
+    } catch (e) { got = `FAIL PS1 schema: ${e.message}`; }
+    process.stdout.write(`${got}\n`);
+    if (got.startsWith('PASS')) pass++; else fail++;
+    noteGroup('PS1');
+  }
+
+  // Every key of the schema before ADR 0025, none at its base value (the gate's fiveHour hold of 52
+  // puts 55 at HOLD, 97 at its deny line; the pool runs node and exits 3, never a program on PATH).
+  const PRE_0025 = {
+    git: {
+      commit: { subagents: ['runner', 'tester'], protectedBranches: ['main'] },
+      integrate: { subagents: 'any', protectedBranches: [] },
+      push: { subagents: ['pusher', 'runner'], branches: ['main', 'task/*'], mainSession: false, forceWithLease: ['task/*'] },
+      branchDelete: { branches: ['task/*'], requireMergedPr: true },
+      hooksPath: '.githooks',
+    },
+    usage: {
+      hold: 40, deny: 98, fiveHour: { hold: 52, deny: 97 }, sevenDay: { hold: 45, deny: 96 },
+      staleSeconds: 3600, whenStale: 'deny', overrideEnv: 'PS_TEST_OVERRIDE',
+      pool: { command: [NODE, '-e', 'process.exit(3)'], timeoutSeconds: 20 },
+      holdAdvice: 'Hold: finish what runs, then report.', denyAdvice: 'Stop: commit and end the turn.',
+    },
+    edit: { capExempt: ['docs/legacy/*'], anchorExempt: ['docs/history/*'], formatters: { '.js': ['prettier', '--write'] } },
+    update: { exclude: ['README.md'] },
+    privacy: { allow: ['user', 'example'], identities: [{ name: 'Example Owner', email: 'owner@example.invalid' }] },
+    // This project's key (departure row on policy.js, origin-check.js), not at its base value true.
+    session: { originCheck: false },
+  };
+  const ADDED_0025 = ['usage.fiveHour.finish', 'usage.sevenDay.finish', 'usage.finishAgents'];
+  const preFile = path.join(scratch, 'pre-0025.json');
+  fs.writeFileSync(preFile, JSON.stringify(PRE_0025));
+  // The leaves a file gives ("$" keys aside), dotted; a pool, an identity list or formatters are one leaf each.
+  const leaves = (o, at, out) => {
+    for (const k of Object.keys(o)) {
+      if (k.startsWith('$')) continue;
+      const where = at ? `${at}.${k}` : k;
+      if (o[k] && typeof o[k] === 'object' && !Array.isArray(o[k]) && !['usage.pool', 'edit.formatters'].includes(where)) leaves(o[k], where, out);
+      else out[where] = o[k];
+    }
+    return out;
+  };
+  const leafOf = (obj, key) => key.split('.').reduce((v, k) => (v && typeof v === 'object' ? v[k] : undefined), obj);
+  // A value read back: equal, but for the pool's timeoutSeconds, which the loader fills in.
+  const backAs = (key, given, loaded) => (key === 'usage.pool' && given && given.timeoutSeconds === undefined
+    ? JSON.stringify(given.command) === JSON.stringify(loaded && loaded.command) : JSON.stringify(given) === JSON.stringify(loaded));
+  if (selected('PS2')) {
+    const p = [];
+    const keys = schemaKeys();
+    const want = Object.keys(keys).filter((k) => !ADDED_0025.includes(k)).sort();
+    const given = leaves(PRE_0025, '', {});
+    if (JSON.stringify(Object.keys(given).sort()) !== JSON.stringify(want)) p.push(`pre-0025.json gives ${Object.keys(given).sort().join(' ')}, the schema before ADR 0025 has ${want.join(' ')}`);
+    for (const k of Object.keys(given)) if (JSON.stringify(given[k]) === JSON.stringify(keys[k] && keys[k].default)) p.push(`pre-0025.json: ${k} is its base value`);
+    const exDir = path.join(HOOKS, 'policy.examples');
+    const files = fs.readdirSync(exDir).filter((n) => n.endsWith('.json')).sort().map((n) => [`policy.examples/${n}`, path.join(exDir, n)]);
+    for (const [name, file] of [...files, ['pre-0025.json', preFile]]) {
+      const r = load(file);
+      if (r.error) { p.push(`${name}: ${r.error}`); continue; }
+      const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+      for (const [k, v] of Object.entries(leaves(raw, '', {}))) if (!backAs(k, v, leafOf(r.policy, k))) p.push(`${name}: ${k} read back as ${JSON.stringify(leafOf(r.policy, k))}`);
+    }
+    report('PS2', `every file in policy.examples/ and pre-0025.json (every pre-0025 key, none at its base value) loads with no error and reads each value back`, p.length === 0, p.join('; '));
+  }
+  if (selected('PS3')) {
+    const p = [];
+    fs.rmSync(grantDir, { recursive: true, force: true });
+    fs.rmSync(ovFile, { force: true });
+    const outcomes = [];
+    for (const five of [45, 55, 99]) {
+      fs.rmSync(stateDir, { recursive: true, force: true });
+      fs.mkdirSync(stateDir, { recursive: true });
+      fs.writeFileSync(stateFile, JSON.stringify(fresh(five, 10)));
+      const env = gateEnv({ HOOK_POLICY_FILE: preFile, CLAUDE_PROJECT_DIR: ufTree, PS_TEST_OVERRIDE: undefined });
+      const base = { tool_name: 'Agent', tool_input: { subagent_type: 'coder', prompt: 'x' } };
+      const asLead = run('usage-gate', gateInput(Object.assign({ agent_id: 'a1', agent_type: 'wave-lead' }, base)), env);
+      const asOther = run('usage-gate', gateInput(Object.assign({ agent_type: 'wave-lead' }, base)), env);
+      const show = (r) => JSON.stringify([r.code, r.stdout, r.stderr]);
+      if (show(asLead) !== show(asOther)) p.push(`5h ${five}: lead ${show(asLead)}, without agent_id ${show(asOther)}`);
+      const d = parseDecision(asLead.stdout);
+      outcomes.push(!d ? 'allow' : d.reason.includes('Hold: finish what runs') ? 'hold' : d.reason.includes('Stop: commit') ? 'deny line' : 'other');
+    }
+    if (outcomes.join(',') !== 'allow,hold,deny line') p.push(`outcomes ${outcomes.join(',')}, expected allow,hold,deny line`);
+    report('PS3', 'under pre-0025.json the gate answers a lead as the same payload without agent_id, at 5h 45, 55 and 99 (allow, HOLD, the deny line)', p.length === 0, p.join('; '));
   }
 }
 

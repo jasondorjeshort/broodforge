@@ -1,8 +1,11 @@
 # 0002. Repository layout for agent-driven projects
 
 Date: 2026-10-11
-Status: accepted, superseded in part by 0014, 0016, 0017 and 0023
+Status: accepted, superseded in part by 0014, 0016, 0017, 0023 and 0030
 
+Superseded in part by 0030 (`0030-startup-context.md`), 2026-12-04: the explanation of the rules
+slot is `docs/hatchery/reference/claude-rules.md`, no longer `.claude/rules/README.md`, which loaded
+in every session for want of `paths:`. Everything else stands.
 Superseded in part by 0023 (`0023-length-threshold-not-cap.md`), 2026-11-03: the 300-line cap on
 `docs/**/*.md` ("File shapes and caps"; the "refuses a push while any cap is broken" and "Two caps
 (300, 40)" bullets) is a threshold that demands a stated `[length: <reason>]` marker; the 40 stands.
@@ -69,7 +72,7 @@ most 40 lines per subagent launch; the file's first line says it is coordinator 
 follow their brief. Sections are fixed: Now, Next, Waiting on user, Open findings. No "recently done":
 `git log` has it. The `handoff` skill rewrites the file; the usage gate's HOLD and STOP reasons name it.
 
-The usage gate blocks only `Agent|Workflow` launches, never `Bash`. So wrap-up commits (`HANDOFF.md`,
+The usage gate blocks only `Agent|Workflow|SendMessage` calls, never `Bash`. So wrap-up commits (`HANDOFF.md`,
 WIP) are made by the main session itself at any usage level; the "runner commits" rule governs normal
 work below 50%. `CLAUDE.md` says this in both the Usage gating table and the Git section.
 
