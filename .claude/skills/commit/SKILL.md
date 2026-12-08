@@ -48,7 +48,9 @@ but not Bash (a session-meter HOLD is then waited out, not stopped at: `.claude/
    with an apostrophe, a backtick or more than one paragraph goes to a file: the coordinator writes
    it to its scratchpad with the Write tool and the brief says `git commit -F <that path>` instead
    of `Message:` (heredocs passed such text intact when observed, `docs/hatchery/reference/claude-code-on-windows.md`,
-   Shells, but a file cannot fail at parse time). A serious reviewer finding the coordinator accepted without a fix is one body
+   Shells, but a file cannot fail at parse time); the brief has the runner run
+   `node .claude/hooks/privacy-scan.js --message <path>` first and stop unless it exits 0 (never
+   `--text`, which reports the trailer a pushed message may carry). A serious reviewer finding the coordinator accepted without a fix is one body
    line, `Accepted finding: <one line>`. The message ends with its trailer block, one paragraph
    of trailer lines and nothing else: the `Co-Authored-By` lines, then a `Claude-Session:` line
    when the session's harness asks for one, its value one `claude.ai` link and nothing more on the
@@ -78,11 +80,24 @@ in the base) runs `git pull --rebase origin <branch>`; a conflict on the handoff
 rewriting the file with the `handoff` skill (a conflict in the generated map's lines: take either
 side, run `node .claude/hooks/handoff-map.js`), any other goes back to whoever wrote the hunk; then
 a fresh pusher. Note the stop in the handoff's Now: it may mean a parallel session; the switch is ADR 0015's, on the day one opens.
+
+A skill's name is not a request to push: "push to downstream" names the `push-to-downstream`
+skill, which runs no `git push`.
+
 The brief:
 
 ```
 Push `main`. The user asked: "<the user's words, quoted>".
 Run your checks in order and stop at the first failure.
+```
+
+A push of a repository of its own inside this one (a base's clone in its workshop) names its
+directory; the pusher runs every check inside it, under its rules (`pusher.md`, "Another
+repository"), and infers nothing:
+
+```
+Push <branch> of <dir> (a repository of its own). The user asked: "<the user's words, quoted>".
+Run your checks inside it, under its rules, in order, and stop at the first failure.
 ```
 
 Commit nothing on that branch from the launch until the pusher reports; the pusher pushes the one SHA it checked, and a later commit waits for the next push.
