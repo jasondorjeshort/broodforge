@@ -1,7 +1,7 @@
 # docs/ — the map
 
 Read the index of a directory before its files. Nothing here is loaded automatically except
-`HANDOFF.md` and the files it imports. Layout and reasoning: `hatchery/decisions/0002-repository-layout.md`.
+`HANDOFF.md`, which lists the stream files under `handoff/` and imports none. Layout and reasoning: `hatchery/decisions/0002-repository-layout.md`.
 
 | Path | What lives there | Loaded |
 |---|---|---|

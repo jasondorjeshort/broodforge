@@ -159,5 +159,8 @@ Decisions so far (this project's own; Hatchery's records are in
   2026-11-07 with the spike's verdicts (every must-hold claim held, C46 failed): a request open at `result` is dropped and the
   process has one turn, the bot ends the turn itself after an interrupting deny, the bot's request record outranks the stream's
   `source`; the spec in `03-hook-contract-prompt-tool.md`, the build P40.
+- [0030 Handoff: the split shape](decisions/0030-handoff-split-shape.md): several coordinator sessions in two
+  checkouts work `main` at once, so the split shape of `split.md` is taken: `docs/HANDOFF.md` is the map, each
+  stream is `docs/handoff/<stream>.md`, no fixed file and no `@` line; five streams at the switch; no base file changes.
 
 The rest of `docs/` (handoff, ideas, reference, findings) is mapped in [`../README.md`](../README.md).
