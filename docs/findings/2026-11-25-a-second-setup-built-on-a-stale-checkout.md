@@ -1,6 +1,7 @@
 ---
 date: 2026-11-25
-status: open
+status: resolved
+promoted_to: docs/design/decisions/0027-setup-guided.md
 area: setup
 ---
 
@@ -127,3 +128,11 @@ edit (P30 fetches), the HOLD commit and the branch's handoff. The branch's two T
 `docs/reference/go-on-windows.md` are still to port, a `tester` edit.
 
 Resolves when P41 to P48 are built or declined, the pending texts are approved and the branch is deleted.
+
+Resolved (2026-12-08): P41 to P48 are committed on main (`4179383`, `66d5257`, `1445400`, `5c93a44`, `627b9da` and
+`366e149`, `7886340`, `6b3241b`, `6c42c84`), the texts in `04-ux-setup*.md` were all approved by 2026-11-28 (the last batch, `22fdd09`; `textPracticeTaken`, a
+P45 string outside them in `internal/setup/state.go`, still waits on the owner) and the local branch is
+gone, so the resolve conditions are met. The branch's two TMP facts meant for `docs/reference/go-on-windows.md`
+were never written into this finding, and the commits that held them (`886db92` and its neighbours) are in no clone;
+they were lost, unported, by the owner's decision: "facts lost. resolve it." (the owner, 2026-12-08). The two TMP facts are
+not promoted; `promoted_to:` names the ADR the finding's decisions went to.
