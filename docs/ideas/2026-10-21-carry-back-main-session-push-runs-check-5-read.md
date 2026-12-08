@@ -1,7 +1,6 @@
 ---
 date: 2026-10-21
 kind: chore
-related: [2026-10-21-carry-back-quoted-git-does-not-name-git.md]
 ---
 
 # Carry back: a main-session push runs pusher check 5 first, read included
