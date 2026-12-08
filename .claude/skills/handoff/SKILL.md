@@ -26,6 +26,16 @@ shape: `split.md` beside this file replaces step 2 and the first rule below; the
    `git merge-base --is-ancestor <sha> <remote-sha>`, or `git branch -r --contains <sha>` after noting
    when it last fetched (it answers as of that fetch; do not fetch, ADR 0002 reserves it for the
    pusher). The Updated line dates the file, not the claims it carries forward.
+   When `git branch --list hatchery-update --no-merged HEAD` prints the branch, or the branch's
+   worktree holds a staged update (a first wave's staged update adds no commit, so the branch is
+   not unmerged), Next carries one line: "an update from the base is prepared on
+   `hatchery-update`: run the update" (`update-from-hatchery` skill, step 2). The check, in Bash
+   from the root:
+
+   ```
+   w=$(git worktree list --porcelain | awk '/^worktree / { w = substr($0, 10) } $0 == "branch refs/heads/hatchery-update" { print w; exit }')
+   { [ -n "$(git branch --list hatchery-update --no-merged HEAD)" ] || { [ -n "$w" ] && [ -f "$(git -C "$w" rev-parse --absolute-git-dir)/hatchery-update-message.txt" ]; }; } && echo "hatchery-update: waiting" || echo "hatchery-update: none"
+   ```
 2. Rewrite the file with the Write tool, keeping exactly these sections:
 
    ```
@@ -76,6 +86,8 @@ shape: `split.md` beside this file replaces step 2 and the first rule below; the
 - In this shape the handoff has exactly the four sections above. Other skills say "the handoff's
   Waiting on user" or "Open findings"; in the split shape `split.md` says where each lives.
 - Never write procedure, rationale, or history here. Git log has the history; ADRs have the why.
+- Once step 5 has committed, the session can end: a brainstorm does not need it kept open, and a
+  fresh session runs `/brainstorm` as well.
 - If the file is missing (a decanted project may have deleted it), recreate it from the template
   rather than skipping the step.
 - The chain is checked, not assumed: `/context` lists `docs/HANDOFF.md` under Memory files (in the

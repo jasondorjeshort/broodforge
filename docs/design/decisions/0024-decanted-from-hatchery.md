@@ -3,7 +3,7 @@
 Date: 2026-10-21
 Status: accepted
 
-Hatchery base: 173bf9cf7e792f09e6fb416835f2d8c529836957
+Hatchery base: da09e2abe2f44b708b43f442ad676bb33947e841
 Mechanism: Hatchery ADR 0016 (update by patch over the base-owned set).
 
 ## Context
@@ -50,11 +50,11 @@ no diff (ADR 0019).
 
 | Path | Reason | Carry-back |
 |---|---|---|
-| `.claude/skills/adr/SKILL.md` | "Amend without superseding": a dated `## Amendments` entry for a correction that keeps the Decision's core, as ADRs 0020 and 0022 carry | `carry-back/adr-amendments at 09496ad` |
+| `.claude/skills/adr/SKILL.md` | "Amend without superseding": a dated `## Amendments` entry for a correction that keeps the Decision's core, as ADRs 0020 and 0022 carry | none: the base amends a record by a new ADR and an Amended-by line; an in-record Amendments section changes record practice |
 | `.claude/skills/brief/SKILL.md`; `.claude/agents/reviewer.md` | The reviewer bullet lists the escape classes for a path or name boundary | `carry-back/brief-escape-classes at ce41cba` |
 | `.claude/agents/reviewer.md` (Rules); `.claude/skills/brief/SKILL.md` (reviewer bullet) | A reviewer finding is a failing test, so the fix is make-it-pass and the case stays as the regression guard; prose findings were fixed and forgotten (evidence 2026-10-30: seven reviews, each with a real defect) | `docs/ideas/2026-10-30-carry-back-a-reviewer-finding-is-a-failing-test.md` |
 | `CLAUDE.md` (Project rules); the commit skill's Pushing section | A main-session push runs pusher check 5 in full, the scan and the human read of each outgoing commit, and quotes the result before the push; the base's rule 20 scans every push but only the `pusher` reads | `carry-back/commit-skill-main-session-push-check-5 at de8173f` |
-| `.claude/hooks/git-guard.js` | A quoted string that contains git named git, so rule 19 refused expansion stages; this project's fix `5288955` was dropped at the update to `dc896c3` and main runs the base guard; `5288955` had a gap (a git token built inside a quoted value, a setter argument, a heredoc body or a captured substitution reached `git push -f`), so the branch carries the extended `namesGit(cmd, captured)` (harness cases `GR24a` to `GR24z`) and any re-graft, or the return by `update-from-hatchery`, takes the branch's version, never `5288955` | `carry-back/git-guard-quoted-git at fffd564` |
+| `.claude/hooks/git-guard.js` | A quoted string that contains git named git, so rule 19 refused expansion stages; this project's fix `5288955` was dropped at the update to `dc896c3` and main runs the base guard; `5288955` had a gap (a git token built inside a quoted value, a setter argument, a heredoc body or a captured substitution reached `git push -f`), so the branch carries the extended `namesGit(cmd, captured)` (harness cases `GR24a` to `GR24z`) and any re-graft, or the return by `update-from-hatchery`, takes the branch's version, never `5288955` | none: ADR 0035 kept rule 19's gate and narrowed its refusal instead; narrowing the gate is a decision against ADR 0035 |
 | `.claude/hooks/imports.js` | A backslash, `:` or device-name import escaped the tree on Windows; main runs the base copy | `carry-back/imports-js-backslash-device-outside at 1bf8c6f` |
 | `.claude/agreement/one-review.md` (the practice review, fix, amend, push; the file itself untouched) | For a `main` land from a Discord session the review is the last step: a fix after it amends the commit, voids the bot's review fact (a sha it measured at the reviewer's launch) and is reviewed again on the amended sha, because the bot cannot tell a fix from new work without reading content (ADR 0028, Decision 6); the cost is a second reviewer run per fixed change | `docs/ideas/2026-10-31-carry-back-one-review-the-land-review-is-the-last-step.md` |
 | `.claude/agreement/delegation.md` | A paragraph: a missing tool is installed or put on `PATH` for good, never worked around by a weaker command or a per-command `PATH` prefix (evidence 2026-10-31: a pusher dropped `-race` for want of a `gcc` that was installed) | none: an agreement change is filed as a Hatchery idea (carry-back skill), 2026-11-01 |

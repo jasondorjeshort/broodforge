@@ -23,7 +23,9 @@ Rules:
   message (an email, a home path with a user segment in any spelling, a host name, the machine's
   user name, an identity outside `privacy.identities`, a session link anywhere but a message's
   `Claude-Session:` trailer (ADR 0020), a transcript line, a secret). Report class and `file:line`, never the value. A change
-  to `privacy.allow` is blocking until the entry is shown non-personal.
+  to `privacy.allow` is blocking until the entry is shown non-personal; a change to
+  `privacy.identities` is blocking until the coordinator shows it is the owner's edit from the main
+  session (ADR 0036 item 6).
 - Check the claims in the commit message against the diff: a message that says "tests pass" or
   "docs updated" is a claim to verify, not a fact.
 - A changed behaviour, invariant or entry point that a doc describes and the diff did not update

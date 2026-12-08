@@ -20,7 +20,7 @@ ideas, findings and reference. Everything below runs in the new project's clone.
    `git remote rename origin hatchery`, then `git remote add origin <new project remote>`. If
    `origin` is already the project, add `git remote add hatchery https://github.com/jasondorjeshort/hatchery.git`.
    The second remote is always named `hatchery`; the `update-from-hatchery` skill relies on it.
-   After the rename run `git branch --unset-upstream` (step 11 checks it): the rename carries the branch's upstream
+   After the rename run `git branch --unset-upstream` (step 9 checks it): the rename carries the branch's upstream
    to `hatchery`, and a bare `git push` would then go to Hatchery. The first push sets `origin`
    (the pusher's `git push -u origin <checked-sha>:refs/heads/<branch>`, then `git branch --set-upstream-to=origin/<branch>`, since `-u` sets none from a sha). Then `git fetch --prune hatchery`, before any
    other step (ADR 0018).
@@ -28,9 +28,9 @@ ideas, findings and reference. Everything below runs in the new project's clone.
    decanting; that lives here.
 4. `CLAUDE.md`: write it anew with the Write tool, exactly this shape (ADR 0016; at most 40 lines;
    the rule text lives in the base-owned `.claude/agreement/` files, which are never copied in).
-   `<NNNN>` is the provenance ADR of step 9; `Phase` is one or two lines; the branch is this
+   `<NNNN>` is the provenance ADR of step 7; `Phase` is one or two lines; the branch is this
    project's. Nothing else goes in: a rule the project adds goes under `## Project rules`, a rule
-   that contradicts a section is a replacement file later (the departure table of step 9).
+   that contradicts a section is a replacement file later (the departure table of step 7).
    Decant fills `Test command:`, or leaves it for the first coder brief when there is no command yet.
 
    ```
@@ -78,7 +78,7 @@ ideas, findings and reference. Everything below runs in the new project's clone.
    identity) and run `git config core.hooksPath .claude/hooks/git`, in that order.
 6. The handoff. Ask the owner one question, in these words: "Will more than one session work this
    branch at the same time?" (ADR 0015: the shape follows the writer count; the answer goes in the
-   commit body of step 12). Before the architect's brief for `docs/design/00-vision.md`, either
+   commit body of step 10). Before the architect's brief for `docs/design/00-vision.md`, either
    branch, interview the owner with AskUserQuestion on implementation, UX, edge cases and
    tradeoffs; the brief carries the answers, and since a later session writes that brief, they go on
    the handoff's Next line for `00-vision.md`. Then one of:
@@ -118,36 +118,29 @@ ideas, findings and reference. Everything below runs in the new project's clone.
      (the post-edit hook does the same after a Write). No `README.md` in the stream directory: the
      map's generated block is its index. Add a `handoff/` row to `docs/README.md`: "one file per
      open workstream; listed by the map's generated block, read on demand".
-7. `docs/ideas/`, `docs/operator/` and `docs/findings/` (Hatchery's findings are about Hatchery):
-   delete every file except `README.md`; no table to reset (ADR 0017).
-8. `docs/reference/`: keep `README.md` with its table reset to the header row; delete every other
-   reference file and its row (Hatchery's entries ship in `docs/hatchery/reference/`).
-9. `docs/design/`: keep `README.md` and `proposals/README.md`; delete every proposal and reset the
-   proposals index table to its header; delete every file under `decisions/` except `README.md`
-   (`docs/hatchery/` stays as shipped). Then write
-   `docs/design/decisions/0001-decanted-from-hatchery.md` (`adr` skill, step 1) from
-   `.claude/skills/adopt-hatchery/template-adr.md`, title `Decanted from`: the base line
+7. The provenance ADR: write `docs/design/decisions/0001-decanted-from-hatchery.md` (`adr` skill,
+   step 1) from `.claude/skills/adopt-hatchery/template-adr.md`, title `Decanted from`: the base line
    `Hatchery base: ` plus `git rev-parse hatchery/main`, the licence decision, the departure table
    with its header row and no rows. Add it to 'Decisions so far' in `docs/design/README.md`. A
    different licence: the next ADR supersedes `docs/hatchery/decisions/0001-licensing.md` by
    citation and replaces `LICENSE`.
-10. `.claude/settings.json`: keep as is. `.claude/rules/`: keep `docs.md`; add language rules
-    later per `docs/hatchery/reference/claude-rules.md`.
-11. Verify: `git status --short` shows only the intended edits; `node .claude/hooks/policy.js
-    --claude-check` prints no `FAIL` (every section imported once, every import resolving; a
-    `CLAUDE.md` in step 4's shape is under the 40 and 190 guidelines, so a `WARN` there is
-    advice: something added belongs in another file);
-    stage the handoff first, since the commit step takes it anyway (`git add docs/HANDOFF.md` and,
-    where it exists, `git add docs/handoff/`), so an untracked stream file is checked too; then the
-    two command lines of pusher check 7 (`.claude/agents/pusher.md`) print no `FAIL` (they
-    hold in both handoff shapes), and in the split shape `node .claude/hooks/handoff-map.js --check`
-    ends `0 stale`; `node .claude/hooks/policy.js` exits 0; `git config --get
-    branch.<branch>.remote` prints nothing or `origin`, never `hatchery`; `git config
-    core.hooksPath` prints `.claude/hooks/git`.
-12. Commit via the runner (`commit` skill): subject `Decant <project> from Hatchery`, body listing
-    what was removed and kept, and the handoff answer of step 6 with the shape it gave. Do not
-    push; the user decides when.
-13. Report: remotes, files changed, policy choices, handoff shape, first design step.
+8. `.claude/settings.json`: keep as is. `.claude/rules/`: keep `docs.md`; add language rules
+   later per `docs/hatchery/reference/claude-rules.md`.
+9. Verify: `git status --short` shows only the intended edits; `node .claude/hooks/policy.js
+   --claude-check` prints no `FAIL` (every section imported once, every import resolving; a
+   `CLAUDE.md` in step 4's shape is under the 40 and 190 guidelines, so a `WARN` there is
+   advice: something added belongs in another file);
+   stage the handoff first, since the commit step takes it anyway (`git add docs/HANDOFF.md` and,
+   where it exists, `git add docs/handoff/`), so an untracked stream file is checked too; then the
+   two command lines of pusher check 7 (`.claude/agents/pusher.md`) print no `FAIL` (they
+   hold in both handoff shapes), and in the split shape `node .claude/hooks/handoff-map.js --check`
+   ends `0 stale`; `node .claude/hooks/policy.js` exits 0; `git config --get
+   branch.<branch>.remote` prints nothing or `origin`, never `hatchery`; `git config
+   core.hooksPath` prints `.claude/hooks/git`.
+10. Commit via the runner (`commit` skill): subject `Decant <project> from Hatchery`, body naming
+    the files written and the handoff answer of step 6 with the shape it gave. Do not push; the user
+    decides when.
+11. Report: remotes, files changed, policy choices, handoff shape, first design step.
 
 ## Rules
 

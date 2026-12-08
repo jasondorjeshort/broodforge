@@ -80,7 +80,7 @@ it changes no exit code, stops no push and blocks no edit, and the pusher quotes
   A pass that lands a `Plan:` deletes the file when no `Use:` line remains and otherwise removes the
   block, leaving the file untriaged.
 - In a tree with a base line, an idea whose title starts `For the base: ` is left to the base: while
-  it has no block it is not triage's and no pass builds it; Hatchery's triage lists it, and the
+  it has no block it is not triage's and no pass builds it; the base's queue lists it, and the
   update that finds the base's `Base-idea:` commit deletes it. Removing the prefix makes it the
   project's own again (`brainstorm` skill, "After an update from the base").
 - Where a project's `docs/ideas/README.md` says otherwise, this section is the record (ADRs 0026
@@ -129,9 +129,11 @@ it changes no exit code, stops no push and blocks no edit, and the pusher quotes
 - Living docs (`CLAUDE.md`, skills, agents, hooks and their examples, rules, READMEs, ideas,
   reference, the handoff) state the practice, not which project it came from: "a downstream
   build-phase project", never its name. The base is copied into projects that have no reason to
-  read about their siblings. Provenance belongs in closed records (proposals, decisions, findings)
-  and commit messages. One exception: the handoff and an idea may give a sibling checkout's path
-  (`../<dir>`) when the next session has to find it; decant resets both.
+  read about each other. Provenance belongs in closed records (proposals, decisions, findings)
+  and commit messages. A record under `docs/hatchery/` ships to every project, so it names no
+  downstream project, account or machine; the base's provenance belongs in its workshop's records and in commit
+  messages (ADR 0031). One exception: the handoff and an idea may give a downstream checkout's path
+  (`../<dir>`) when the next session has to find it.
 - The code wins. A doc explains intent; it does not define behaviour. Where a doc contradicts the
   code, the doc is stale: fix it in the same change that found the conflict, and bump `verified:`.
 - A change that alters behaviour, an invariant or an entry point a doc describes updates that doc
